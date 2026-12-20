@@ -18,6 +18,8 @@ interface Props {
   onMove: (position: Point) => void;
   /** Right click; receives the viewport (client) position for a context menu. */
   onContextMenu: (client: Point) => void;
+  /** Worst issue severity, shown as a badge. */
+  status?: 'error' | 'warning' | 'info' | undefined;
 }
 
 export function NodeShape({
@@ -29,6 +31,7 @@ export function NodeShape({
   onSelect,
   onMove,
   onContextMenu,
+  status,
 }: Props) {
   const s = SIZE * px;
   const color = NODE_COLORS[node.kind];
@@ -99,6 +102,28 @@ export function NodeShape({
         fill="white"
         listening={false}
       />
+      {(status === 'error' || status === 'warning') && (
+        <Group x={s / 2} y={-s / 2} listening={false}>
+          <Circle
+            radius={8 * px}
+            fill={status === 'error' ? '#e03131' : '#f08c00'}
+            stroke="white"
+            strokeWidth={1.5 * px}
+          />
+          <Text
+            text="!"
+            x={-8 * px}
+            y={-8 * px}
+            width={16 * px}
+            height={16 * px}
+            align="center"
+            verticalAlign="middle"
+            fontSize={12 * px}
+            fontStyle="bold"
+            fill="white"
+          />
+        </Group>
+      )}
       <Text
         text={label}
         x={-80 * px}

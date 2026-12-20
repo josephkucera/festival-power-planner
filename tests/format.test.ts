@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePieces, parsePositiveNumber } from '../src/ui/format';
+import { czPlural, parsePieces, parsePositiveNumber } from '../src/ui/format';
 
 describe('parsePositiveNumber', () => {
   it('accepts decimal comma and point', () => {
@@ -26,5 +26,18 @@ describe('parsePieces', () => {
     for (const input of ['', '+', '10+x', '10+-5']) {
       expect(parsePieces(input)).toBeNull();
     }
+  });
+});
+
+describe('czPlural', () => {
+  it('picks the Czech plural form', () => {
+    expect([0, 1, 2, 4, 5, 11].map((n) => czPlural(n, 'chyba', 'chyby', 'chyb'))).toEqual([
+      'chyb',
+      'chyba',
+      'chyby',
+      'chyby',
+      'chyb',
+      'chyb',
+    ]);
   });
 });

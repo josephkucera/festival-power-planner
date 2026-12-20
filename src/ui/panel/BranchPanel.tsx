@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { branchCables, freeOutputs, withBranchOutput } from '../../domain/branches';
 import type { Catalog } from '../../domain/catalog';
 import { findConnector } from '../../domain/catalog';
+import type { BranchAnalysis } from '../../domain/analysis';
 import type { Branch, CableOverride, PlanNode, Scale } from '../../domain/model';
 import { formatNumber, formatPieces, parsePieces, parsePositiveNumber } from '../format';
+import { PhaseTiles, UtilizationMeter } from './LoadSummary';
 
 interface Props {
   catalog: Catalog;
@@ -11,9 +13,14 @@ interface Props {
   nodes: PlanNode[];
   branches: Branch[];
   scale: Scale | null;
+  analysis: BranchAnalysis | undefined;
+  /** Messages of issues concerning this branch. */
+  issues: string[];
   onChange: (branch: Branch) => void;
   onDelete: (branch: Branch) => void;
 }
+
+const LIMITED_BY = { breaker: 'jistič', cable: 'kabel', connector: 'konektor' } as const;
 
 export function BranchPanel({
   catalog,
@@ -21,6 +28,8 @@ export function BranchPanel({
   nodes,
   branches,
   scale,
+  analysis,
+  issues,
   onChange,
   onDelete,
 }: Props) {
@@ -96,11 +105,32 @@ export function BranchPanel({
           {fromConnector.name} → {toConnector.name}
         </dd>
       </dl>
-      {fromConnector.id !== toConnector.id && (
-        <p className="warning small">
-          Zásuvka na začátku a zástrčka na konci se liší, bude potřeba adaptér nebo jiný kabel.
-        </p>
+
+      {analysis && (
+        <>
+          <h3>Zatížení</h3>
+          <PhaseTiles loads={analysis.phaseLoads} />
+          <p className="small">
+            {formatNumber(analysis.current, 1)} A z {formatNumber(analysis.limit, 1)} A (limit:{' '}
+            {LIMITED_BY[analysis.limitedBy]}) – {formatNumber(analysis.utilization * 100, 0)} %
+          </p>
+          <UtilizationMeter
+            ratio={analysis.utilization}
+            warnRatio={catalog.settings.utilizationWarnRatio}
+          />
+          {analysis.cumulativeVoltageDrop !== null && (
+            <p className="small muted">
+              Úbytek napětí: {formatNumber(analysis.voltageDrop ?? 0, 2)} % na kabelu,{' '}
+              {formatNumber(analysis.cumulativeVoltageDrop, 2)} % od přípojky
+            </p>
+          )}
+        </>
       )}
+      {issues.map((m) => (
+        <p key={m} className="warning small">
+          {m}
+        </p>
+      ))}
 
       <h3>Délka</h3>
       {!cables ? (

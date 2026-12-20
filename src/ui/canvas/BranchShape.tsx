@@ -1,6 +1,6 @@
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { Circle, Group, Line, Text } from 'react-konva';
-import { longestSegmentMidpoint, nearestSegmentIndex } from '../../domain/geometry';
+import { longestSegmentLabel, nearestSegmentIndex } from '../../domain/geometry';
 import type { Point } from '../../domain/model';
 
 /** Everything the canvas needs to draw one branch (prepared by the app). */
@@ -17,6 +17,8 @@ export interface BranchView {
 }
 
 const SELECTION_COLOR = '#f59f00';
+/** Label box width in screen px; text is centred on the segment midpoint. */
+const LABEL_WIDTH = 220;
 
 interface Props {
   view: BranchView;
@@ -41,7 +43,7 @@ export function BranchShape({
   onContextMenu,
 }: Props) {
   const route = view.points.slice(1, -1);
-  const label = longestSegmentMidpoint(view.points);
+  const label = longestSegmentLabel(view.points);
 
   const insertWaypoint = (e: KonvaEventObject<MouseEvent>) => {
     const p = e.target.getStage()?.getRelativePointerPosition();
@@ -99,8 +101,13 @@ export function BranchShape({
       />
       {label && view.label && (
         <Text
-          x={label.x + 6 * px}
-          y={label.y - 18 * px}
+          x={label.position.x}
+          y={label.position.y}
+          rotation={label.angle}
+          width={LABEL_WIDTH * px}
+          offsetX={(LABEL_WIDTH / 2) * px}
+          offsetY={16 * px}
+          align="center"
           text={view.label}
           fontSize={11 * px}
           fill={view.color}

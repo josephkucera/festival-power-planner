@@ -1,6 +1,21 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react';
 import type { Rect } from '../domain/geometry';
 import { defaultCatalog } from '../catalog';
+import {
+  analyzeNetwork,
+  severityById,
+  type BranchAnalysis,
+  type Issue,
+  type NetworkAnalysis,
+} from '../domain/analysis';
 import {
   branchCables,
   branchPolyline,
@@ -27,6 +42,8 @@ import { ConsumerLibrary } from './panel/ConsumerLibrary';
 import type { BranchView } from './canvas/BranchShape';
 import { PlanCanvas } from './canvas/PlanCanvas';
 import { BranchPanel } from './panel/BranchPanel';
+import { IssuesList } from './panel/IssuesList';
+import { issueMessage } from './issueText';
 import { NODE_COLORS, NODE_KIND_LABELS } from './nodeStyle';
 import { PropertiesPanel } from './panel/PropertiesPanel';
 import { isPlaceTool, type PlaceTool, type Tool } from './tools';
@@ -39,7 +56,7 @@ import {
   type PdfSource,
 } from './floorPlan/loadFloorPlan';
 import { PagePickerDialog } from './PagePickerDialog';
-import { formatNumber, formatPieces } from './format';
+import { czPlural, formatNumber, formatPieces } from './format';
 import './app.css';
 
 const catalog = defaultCatalog;
@@ -84,27 +101,54 @@ const CONNECT_PROBLEMS: Record<ConnectProblem, string> = {
   cycle: 'Takové zapojení by vytvořilo smyčku.',
 };
 
-const BRANCH_COLOR_1F = '#e8590c';
+const BRANCH_COLOR_1F = '#0c8599';
 const BRANCH_COLOR_3F = '#5f3dc4';
 
-function branchView(branch: Branch, nodes: PlanNode[], scale: Scale | null): BranchView | null {
+const SEVERITY_COLORS = { error: '#e03131', warning: '#f08c00' } as const;
+const BRANCH_COLOR_CODES = new Set<Issue['code']>([
+  'branch-overload',
+  'branch-near-limit',
+  'breaker-above-cable',
+  'cable-too-long',
+  'pieces-too-short',
+  'voltage-drop',
+]);
+
+function branchView(
+  branch: Branch,
+  nodes: PlanNode[],
+  scale: Scale | null,
+  analysis: BranchAnalysis | undefined,
+  severity: Issue['severity'] | undefined,
+): BranchView | null {
   const points = branchPolyline(branch, nodes);
   if (!points) return null;
   const threePhase = findConnector(catalog, branch.fromConnectorId).phases === 3;
   const cables = branchCables(catalog, branch, nodes, scale);
-  let label = '';
+  const parts: string[] = [];
+  if (analysis && analysis.current > 0) parts.push(`${formatNumber(analysis.current, 1)} A`);
   if (cables) {
     const pieces = cables.selection.ok ? formatPieces(cables.selection.pieces) : 'nestačí';
-    label = `${formatNumber(cables.routeLength, 1)} m → ${pieces}`;
+    parts.push(`${formatNumber(cables.routeLength, 1)} m → ${pieces}`);
   }
+  const label = parts.join(' · ');
+  const phaseColor = threePhase ? BRANCH_COLOR_3F : BRANCH_COLOR_1F;
   return {
     id: branch.id,
     points,
     label,
-    color: threePhase ? BRANCH_COLOR_3F : BRANCH_COLOR_1F,
+    color: severity === 'error' || severity === 'warning' ? SEVERITY_COLORS[severity] : phaseColor,
     width: threePhase ? 4 : 3,
     joined: cables?.selection.ok === true && cables.selection.pieces.length > 1,
   };
+}
+
+/** Element name used in issue messages. */
+function issueSubject(issue: Issue, nodes: PlanNode[], branches: Branch[]): string {
+  const nameOf = (id: Id) => nodes.find((n) => n.id === id)?.name ?? '?';
+  if (issue.nodeId) return nameOf(issue.nodeId);
+  const branch = branches.find((b) => b.id === issue.branchId);
+  return branch ? `Kabel ${nameOf(branch.from.nodeId)} → ${nameOf(branch.to.nodeId)}` : 'Kabel';
 }
 
 function newConsumerType(): ConsumerType {
@@ -400,9 +444,28 @@ export function App() {
   );
 
   const { floorPlan, scale, calibration, cropRegions } = state;
+  const analysis: NetworkAnalysis = useMemo(
+    () => analyzeNetwork(catalog, state.nodes, state.branches, scale),
+    [state.nodes, state.branches, scale],
+  );
+  const severities = useMemo(() => severityById(analysis.issues), [analysis]);
+  // Branch colour reflects load and length problems only (not e.g. connector mismatch).
+  const branchSeverities = useMemo(
+    () => severityById(analysis.issues.filter((i) => BRANCH_COLOR_CODES.has(i.code))),
+    [analysis],
+  );
   const branchViews = state.branches
-    .map((b) => branchView(b, state.nodes, scale))
+    .map((b) =>
+      branchView(b, state.nodes, scale, analysis.branches.get(b.id), branchSeverities.get(b.id)),
+    )
     .filter((v): v is BranchView => v !== null);
+  const nameOfIssue = (issue: Issue) => issueSubject(issue, state.nodes, state.branches);
+  const messagesFor = (id: Id) =>
+    analysis.issues
+      .filter((i) => i.nodeId === id || i.branchId === id)
+      .map((i) => issueMessage(i, nameOfIssue(i)));
+  const errorCount = analysis.issues.filter((i) => i.severity === 'error').length;
+  const warningCount = analysis.issues.filter((i) => i.severity === 'warning').length;
 
   return (
     <div className="app">
@@ -565,6 +628,7 @@ export function App() {
               const node = state.nodes.find((n) => n.id === id);
               if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
             }}
+            nodeStatus={severities}
             onNodeContextMenu={(nodeId, at) => {
               selectNode(nodeId);
               setContextMenu({ kind: 'node', id: nodeId, at });
@@ -581,6 +645,8 @@ export function App() {
             nodes={state.nodes}
             branches={state.branches}
             scale={scale}
+            analysis={analysis.branches.get(selectedBranch.id)}
+            issues={messagesFor(selectedBranch.id)}
             onChange={(branch) => dispatch({ type: 'branchUpdated', branch })}
             onDelete={(branch) => deleteBranch(branch.id)}
           />
@@ -595,6 +661,20 @@ export function App() {
             consumerTypes={library.types}
             onEditType={(type) => setEditingType({ type, mode: 'edit' })}
             onDeriveType={deriveTypeFor}
+            analysis={selectedNode ? analysis.nodes.get(selectedNode.id) : undefined}
+            issues={selectedNode ? messagesFor(selectedNode.id) : []}
+            issuesList={
+              state.nodes.length > 0 ? (
+                <IssuesList
+                  issues={analysis.issues}
+                  nameOf={nameOfIssue}
+                  onSelect={(issue) => {
+                    if (issue.nodeId) selectNode(issue.nodeId);
+                    else if (issue.branchId) selectBranch(issue.branchId);
+                  }}
+                />
+              ) : null
+            }
             library={
               <ConsumerLibrary
                 catalog={catalog}
@@ -626,6 +706,17 @@ export function App() {
             ? `Měřítko: 1 m = ${formatNumber(1 / scale.metersPerPixel, 1)} px`
             : 'Měřítko nenastaveno'}
         </span>
+        {state.nodes.length > 0 && (
+          <span>
+            {errorCount > 0 && (
+              <span className="status-error">
+                ⛔ {errorCount} {czPlural(errorCount, 'chyba', 'chyby', 'chyb')}{' '}
+              </span>
+            )}
+            {warningCount > 0 && <span className="status-warning">⚠️ {warningCount} varování</span>}
+            {errorCount === 0 && warningCount === 0 && <span className="ok">✓ Bez problémů</span>}
+          </span>
+        )}
         {calibration && (
           <button className="link" onClick={() => dispatch({ type: 'calibrationCleared' })}>
             Zrušit kalibraci

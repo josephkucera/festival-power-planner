@@ -3,6 +3,7 @@ import {
   boundingRect,
   clipRect,
   distanceToSegment,
+  longestSegmentLabel,
   longestSegmentMidpoint,
   nearestSegmentIndex,
   polylineLength,
@@ -100,6 +101,33 @@ describe('polyline helpers', () => {
     expect(nearestSegmentIndex(line, { x: 40, y: 5 })).toBe(0);
     expect(nearestSegmentIndex(line, { x: 110, y: 200 })).toBe(1);
     expect(nearestSegmentIndex([{ x: 0, y: 0 }], { x: 1, y: 1 })).toBe(-1);
+  });
+
+  it('keeps label text upright', () => {
+    expect(
+      longestSegmentLabel([
+        { x: 0, y: 0 },
+        { x: -10, y: 0 },
+      ])?.angle,
+    ).toBe(0);
+    expect(
+      longestSegmentLabel([
+        { x: 0, y: 0 },
+        { x: 0, y: 10 },
+      ])?.angle,
+    ).toBe(90);
+    expect(
+      longestSegmentLabel([
+        { x: 0, y: 10 },
+        { x: 0, y: 0 },
+      ])?.angle,
+    ).toBe(90);
+    expect(
+      longestSegmentLabel([
+        { x: 0, y: 0 },
+        { x: -10, y: 10 },
+      ])?.angle,
+    ).toBeCloseTo(-45);
   });
 
   it('places a label on the longest segment', () => {

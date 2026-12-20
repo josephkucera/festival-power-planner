@@ -23,10 +23,11 @@ describe('default catalog integrity', () => {
   });
 
   it('has default planning settings', () => {
-    expect(defaultCatalog.settings).toEqual({
+    expect(defaultCatalog.settings).toMatchObject({
       lengthReserve: 0.1,
       surplusInfoRatio: 2,
       maxPiecesPerBranch: 3,
+      conductivity: 56,
     });
   });
 

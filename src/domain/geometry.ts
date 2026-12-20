@@ -104,16 +104,26 @@ export function nearestSegmentIndex(points: readonly Point[], p: Point): number 
 
 /** Point in the middle of the longest segment (a good place for a label). */
 export function longestSegmentMidpoint(points: readonly Point[]): Point | null {
-  let best: Point | null = null;
-  let bestLength = -1;
+  return longestSegmentLabel(points)?.position ?? null;
+}
+
+/**
+ * Label placement on the longest segment: its midpoint and the segment angle in degrees,
+ * normalised to (−90, 90] so text is never upside down.
+ */
+export function longestSegmentLabel(
+  points: readonly Point[],
+): { position: Point; angle: number; length: number } | null {
+  let best: { position: Point; angle: number; length: number } | null = null;
   points.forEach((b, i) => {
     const a = points[i - 1];
     if (!a) return;
     const length = Math.hypot(b.x - a.x, b.y - a.y);
-    if (length > bestLength) {
-      bestLength = length;
-      best = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    }
+    if (best && length <= best.length) return;
+    let angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+    if (angle > 90) angle -= 180;
+    if (angle <= -90) angle += 180;
+    best = { position: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, angle, length };
   });
   return best;
 }
