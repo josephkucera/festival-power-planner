@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { defaultCatalog } from '../src/catalog';
-import { initialPlanState, planReducer, type FloorPlan } from '../src/state/planState';
+import { createSource } from '../src/domain/nodes';
+import { createHistory } from '../src/state/history';
+import {
+  initialPlanState,
+  planHistoryReducer,
+  planReducer,
+  type FloorPlan,
+} from '../src/state/planState';
 
 const plan: FloorPlan = {
   src: 'data:image/png;base64,',
@@ -149,5 +156,35 @@ describe('nodes', () => {
       },
     });
     expect(updated.nodes[0]).toMatchObject({ icon: '🔥', power: 6000, phases: 3, name: 'Kávovar' });
+  });
+});
+
+describe('planHistoryReducer', () => {
+  it('undoes placing a node and clears history on a new floor plan', () => {
+    const node = createSource(defaultCatalog, { id: 'S', name: 'P', position: { x: 0, y: 0 } });
+    let h = createHistory(initialPlanState);
+    h = planHistoryReducer(h, { type: 'apply', action: { type: 'nodeAdded', node }, at: 0 });
+    h = planHistoryReducer(h, {
+      type: 'apply',
+      action: { type: 'nodeUpdated', node: { ...node, name: 'P1' } },
+      at: 100,
+    });
+    h = planHistoryReducer(h, {
+      type: 'apply',
+      action: { type: 'nodeUpdated', node: { ...node, name: 'P12' } },
+      at: 300,
+    });
+    expect(h.past).toHaveLength(2);
+    h = planHistoryReducer(h, { type: 'undo' });
+    expect(h.present.nodes).toEqual([node]);
+    h = planHistoryReducer(h, { type: 'undo' });
+    expect(h.present.nodes).toEqual([]);
+    h = planHistoryReducer(h, {
+      type: 'apply',
+      action: { type: 'floorPlanLoaded', floorPlan: plan },
+      at: 400,
+    });
+    expect(h.past).toEqual([]);
+    expect(h.future).toEqual([]);
   });
 });

@@ -55,7 +55,12 @@ function sampleState(): PlanState {
 
 describe('project file', () => {
   const state = sampleState();
-  const file = serializeProject(state, exampleConsumerTypes, new Date('2026-12-20T10:00:00Z'));
+  const file = serializeProject(
+    state,
+    exampleConsumerTypes,
+    catalog,
+    new Date('2026-12-20T10:00:00Z'),
+  );
 
   it('embeds only the consumer types used in the project', () => {
     expect(file.consumerTypes).toEqual([type]);
@@ -64,7 +69,35 @@ describe('project file', () => {
 
   it('round-trips through JSON', () => {
     const parsed = parseProject(catalog, JSON.parse(JSON.stringify(file)));
-    expect(parsed).toEqual({ ok: true, state, consumerTypes: [type] });
+    expect(parsed).toEqual({ ok: true, state, consumerTypes: [type], catalog, catalogAdded: 0 });
+  });
+
+  it('embeds the catalog entries the project uses', () => {
+    expect(file.catalog?.connectors.map((c) => c.id).sort()).toEqual(['cee-400-16', 'cee-400-63']);
+    expect(file.catalog?.cableTypes.map((c) => c.id)).toEqual([state.branches[0]?.cableTypeId]);
+    expect(file.catalog?.standardLengths.map((s) => s.voltage)).toEqual([400]);
+  });
+
+  it('brings custom catalog entries along to another computer', () => {
+    const custom = { ...catalog.cableTypes[0], id: 'custom-kabel', name: 'Můj kabel' };
+    if (!custom.id || !file.catalog) throw new Error();
+    const branch = { ...file.branches[0], cableTypeId: 'custom-kabel' };
+    const withCustom = {
+      ...file,
+      branches: [branch],
+      catalog: { ...file.catalog, cableTypes: [custom] },
+    };
+    const parsed = parseProject(catalog, JSON.parse(JSON.stringify(withCustom)));
+    expect(parsed.ok && parsed.catalogAdded).toBe(1);
+    expect(parsed.ok && parsed.catalog.cableTypes.at(-1)).toEqual(custom);
+    expect(parseProject(catalog, { ...withCustom, catalog: undefined })).toMatchObject({
+      ok: false,
+      problem: 'unknown-reference',
+    });
+    expect(parseProject(catalog, { ...withCustom, catalog: { connectors: 1 } })).toMatchObject({
+      ok: false,
+      problem: 'invalid-data',
+    });
   });
 
   it('rejects other files, newer versions and broken data', () => {

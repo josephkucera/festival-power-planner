@@ -1,5 +1,13 @@
 import { reconcileBranches } from '../domain/branches';
 import type { Catalog } from '../domain/catalog';
+import {
+  extractUsedCatalog,
+  isCableTypeSpec,
+  isConnectorSpec,
+  isStandardLengths,
+  mergeCatalog,
+  type CatalogExtract,
+} from '../domain/catalogEdit';
 import { parseConsumerTypes } from '../domain/consumerTypes';
 import type { Rect } from '../domain/geometry';
 import type { Branch, ConsumerType, PlanNode, Point } from '../domain/model';
@@ -21,16 +29,20 @@ export interface ProjectFile {
   branches: Branch[];
   /** Consumer types used in the project, so it opens on another computer too. */
   consumerTypes: ConsumerType[];
+  /** Catalog entries used in the project (custom connectors/cables travel with it). */
+  catalog?: CatalogExtract;
 }
 
 export function serializeProject(
   state: PlanState,
   library: readonly ConsumerType[],
+  catalog: Catalog,
   now: Date = new Date(),
 ): ProjectFile {
   const usedTypeIds = new Set(
     state.nodes.flatMap((n) => (n.kind === 'consumer' ? [n.typeId] : [])),
   );
+  const consumerTypes = library.filter((t) => usedTypeIds.has(t.id));
   return {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
@@ -40,7 +52,8 @@ export function serializeProject(
     cropRegions: state.cropRegions,
     nodes: state.nodes,
     branches: state.branches,
-    consumerTypes: library.filter((t) => usedTypeIds.has(t.id)),
+    consumerTypes,
+    catalog: extractUsedCatalog(catalog, state, consumerTypes),
   };
 }
 
@@ -48,7 +61,14 @@ export type ProjectProblem =
   'not-a-project' | 'newer-version' | 'invalid-data' | 'unknown-reference';
 
 export type ParsedProject =
-  | { ok: true; state: PlanState; consumerTypes: ConsumerType[] }
+  | {
+      ok: true;
+      state: PlanState;
+      consumerTypes: ConsumerType[];
+      /** Local catalog extended with entries embedded in the project that it lacked. */
+      catalog: Catalog;
+      catalogAdded: number;
+    }
   | { ok: false; problem: ProjectProblem };
 
 type Obj = Record<string, unknown>;
@@ -148,8 +168,25 @@ function isBranch(v: unknown): v is Branch {
   );
 }
 
-/** Validate and load a project file. References to the catalog must exist. */
-export function parseProject(catalog: Catalog, data: unknown): ParsedProject {
+function parseCatalogExtract(v: unknown): Partial<CatalogExtract> | null {
+  if (v === undefined) return {};
+  if (!isObj(v)) return null;
+  const { connectors, cableTypes, standardLengths } = v;
+  const ok =
+    Array.isArray(connectors) &&
+    connectors.every(isConnectorSpec) &&
+    Array.isArray(cableTypes) &&
+    cableTypes.every(isCableTypeSpec) &&
+    Array.isArray(standardLengths) &&
+    standardLengths.every(isStandardLengths);
+  return ok ? { connectors, cableTypes, standardLengths } : null;
+}
+
+/**
+ * Validate and load a project file. References must exist in the local catalog or in the
+ * catalog entries embedded in the file.
+ */
+export function parseProject(localCatalog: Catalog, data: unknown): ParsedProject {
   if (!isObj(data) || data.format !== PROJECT_FORMAT || !isNum(data.version)) {
     return { ok: false, problem: 'not-a-project' };
   }
@@ -168,6 +205,9 @@ export function parseProject(catalog: Catalog, data: unknown): ParsedProject {
   ) {
     return { ok: false, problem: 'invalid-data' };
   }
+  const embedded = parseCatalogExtract(data.catalog);
+  if (!embedded) return { ok: false, problem: 'invalid-data' };
+  const { catalog, added } = mergeCatalog(localCatalog, embedded);
 
   const connectorIds = new Set(catalog.connectors.map((c) => c.id));
   const cableIds = new Set(catalog.cableTypes.map((c) => c.id));
@@ -187,7 +227,13 @@ export function parseProject(catalog: Catalog, data: unknown): ParsedProject {
     nodes,
     branches: reconcileBranches(nodes, branches),
   };
-  return { ok: true, state, consumerTypes: parseConsumerTypes(catalog, consumerTypes) ?? [] };
+  return {
+    ok: true,
+    state,
+    consumerTypes: parseConsumerTypes(catalog, consumerTypes) ?? [],
+    catalog,
+    catalogAdded: added,
+  };
 }
 
 /** File name for downloading, e.g. "hala-a-2026-12-20.fpp.json". */

@@ -135,3 +135,18 @@ export function nextNodeName(prefix: string, nodes: readonly PlanNode[]): string
     .map(Number);
   return `${prefix} ${used.length ? Math.max(...used) + 1 : 1}`;
 }
+
+/** Name for a copy: "Kávovar 2" → next free "Kávovar N"; an unnumbered name gets " 2" and up. */
+export function duplicateName(name: string, nodes: readonly PlanNode[]): string {
+  const base = name.replace(/\s+\d+$/, '');
+  const next = nextNodeName(base, nodes);
+  return next === `${base} 1` && nodes.some((n) => n.name === base) ? `${base} 2` : next;
+}
+
+/** Copy of a node (without its cables) at a new position; distributor outputs get new ids. */
+export function duplicateNode(node: PlanNode, params: NewNodeParams, newId: () => Id): PlanNode {
+  if (node.kind === 'distributor') {
+    return { ...node, ...params, outputs: node.outputs.map((o) => ({ ...o, id: newId() })) };
+  }
+  return { ...node, ...params };
+}

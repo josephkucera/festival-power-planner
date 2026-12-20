@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { Rect } from '../domain/geometry';
 import { defaultCatalog } from '../catalog';
+import { duplicateName, duplicateNode } from '../domain/nodes';
 import {
   analyzeNetwork,
   severityById,
@@ -24,7 +25,8 @@ import {
   type ConnectProblem,
 } from '../domain/branches';
 import { bomToCsv, buildBom } from '../domain/bom';
-import { findConnector } from '../domain/catalog';
+import { findConnector, type Catalog } from '../domain/catalog';
+import { catalogUsage, resetCatalog } from '../domain/catalogEdit';
 import {
   applyConsumerType,
   countTypeUsage,
@@ -34,6 +36,8 @@ import {
 import type { Branch, Consumer, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 import { createDistributor, createSource, nextNodeName } from '../domain/nodes';
 import { loadCurrentProject, saveCurrentProject } from '../state/autosave';
+import { useCatalog } from '../state/catalogStore';
+import { canRedo, canUndo, createHistory } from '../state/history';
 import { useConsumerLibrary } from '../state/consumerLibrary';
 import {
   parseProject,
@@ -42,8 +46,11 @@ import {
   type ProjectProblem,
 } from '../state/projectFile';
 import { BomDialog } from './BomDialog';
+import { CatalogDialog } from './CatalogDialog';
+import { ShortcutsDialog } from './ShortcutsDialog';
+import { MOD_KEY } from './shortcuts';
 import { PrintReport } from './PrintReport';
-import { initialPlanState, planReducer } from '../state/planState';
+import { initialPlanState, planHistoryReducer, type PlanAction } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
 import { DEFAULT_CONSUMER_ICON } from './consumerIcons';
 import { ConsumerTypeDialog } from './ConsumerTypeDialog';
@@ -69,7 +76,6 @@ import { PagePickerDialog } from './PagePickerDialog';
 import { czPlural, formatNumber, formatPieces } from './format';
 import './app.css';
 
-const catalog = defaultCatalog;
 const newId = () => crypto.randomUUID();
 
 const PLACE_TOOLS: { tool: PlaceTool; kind: PlanNode['kind'] }[] = [
@@ -79,6 +85,7 @@ const PLACE_TOOLS: { tool: PlaceTool; kind: PlanNode['kind'] }[] = [
 ];
 
 function createNode(
+  catalog: Catalog,
   kind: PlanNode['kind'],
   position: Point,
   nodes: PlanNode[],
@@ -125,6 +132,7 @@ const BRANCH_COLOR_CODES = new Set<Issue['code']>([
 ]);
 
 function branchView(
+  catalog: Catalog,
   branch: Branch,
   nodes: PlanNode[],
   scale: Scale | null,
@@ -177,7 +185,7 @@ function downloadFile(name: string, content: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function newConsumerType(): ConsumerType {
+function newConsumerType(catalog: Catalog): ConsumerType {
   return {
     id: newId(),
     name: '',
@@ -196,7 +204,19 @@ function nodeLabel(node: PlanNode): string {
 }
 
 export function App() {
-  const [state, dispatch] = useReducer(planReducer, initialPlanState);
+  const { catalog, setCatalog } = useCatalog();
+  const [history, dispatchHistory] = useReducer(
+    planHistoryReducer,
+    initialPlanState,
+    createHistory,
+  );
+  const state = history.present;
+  const dispatch = useCallback(
+    (action: PlanAction) => dispatchHistory({ type: 'apply', action, at: Date.now() }),
+    [],
+  );
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>('pan');
   const [pendingSegment, setPendingSegment] = useState<{ a: Point; b: Point } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -223,20 +243,24 @@ export function App() {
   const { mergeTypes } = library;
 
   // Restore the autosaved project once on start.
+  const restoreStarted = useRef(false);
   useEffect(() => {
+    if (restoreStarted.current) return;
+    restoreStarted.current = true;
     loadCurrentProject()
       .then((data) => {
         if (!data) return;
         const parsed = parseProject(catalog, data);
         if (!parsed.ok || !parsed.state.floorPlan) return;
         dispatch({ type: 'projectLoaded', state: parsed.state });
+        if (parsed.catalogAdded > 0) setCatalog(parsed.catalog);
         mergeTypes(parsed.consumerTypes);
         setToolState('pan');
         setInfo('Obnoven rozpracovaný projekt z minula.');
       })
       .catch((err: unknown) => console.error('Autosave restore failed', err))
       .finally(() => setRestoreDone(true));
-  }, [mergeTypes]);
+  }, [catalog, dispatch, mergeTypes, setCatalog]);
   const [placingTypeId, setPlacingTypeId] = useState<Id | null>(null);
   const placingType =
     library.types.find((t) => t.id === placingTypeId) ?? library.types[0] ?? undefined;
@@ -266,10 +290,13 @@ export function App() {
     setSelectedBranchId(id);
     setSelectedNodeId(null);
   }, []);
-  const deleteBranch = useCallback((id: Id) => {
-    dispatch({ type: 'branchRemoved', id });
-    setSelectedBranchId(null);
-  }, []);
+  const deleteBranch = useCallback(
+    (id: Id) => {
+      dispatch({ type: 'branchRemoved', id });
+      setSelectedBranchId(null);
+    },
+    [dispatch],
+  );
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
   const deriveTypeFor = (consumer: Consumer) =>
@@ -303,37 +330,45 @@ export function App() {
     if (placingTypeId === type.id) setPlacingTypeId(null);
   };
 
-  const deleteNode = useCallback((id: Id) => {
-    dispatch({ type: 'nodeRemoved', id });
-    setSelectedNodeId(null);
+  const deleteNode = useCallback(
+    (id: Id) => {
+      dispatch({ type: 'nodeRemoved', id });
+      setSelectedNodeId(null);
+    },
+    [dispatch],
+  );
+
+  const undo = useCallback(() => {
+    dispatchHistory({ type: 'undo' });
+    setBranchDraft(null);
+    setNotice(null);
+  }, []);
+  const redo = useCallback(() => {
+    dispatchHistory({ type: 'redo' });
+    setBranchDraft(null);
+    setNotice(null);
   }, []);
 
-  // Delete / Backspace removes the selected node; Escape ends a placement tool.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('input, select, textarea, .dialog')) return;
-      if (branchDraft) {
-        if (e.key === 'Escape') setBranchDraft(null);
-        if (e.key === 'Backspace' || e.key === 'Delete') {
-          e.preventDefault();
-          setBranchDraft({ ...branchDraft, route: branchDraft.route.slice(0, -1) });
-        }
-        return;
-      }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
-        e.preventDefault();
-        deleteNode(selectedNodeId);
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBranchId) {
-        e.preventDefault();
-        deleteBranch(selectedBranchId);
-      } else if (e.key === 'Escape' && (isPlaceTool(tool) || tool === 'branch')) {
-        setToolState('pan');
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selectedNodeId, selectedBranchId, branchDraft, tool, deleteNode, deleteBranch]);
+  /** Copy of a node next to the original (cables are not copied). */
+  const duplicate = useCallback(
+    (id: Id) => {
+      const node = state.nodes.find((n) => n.id === id);
+      if (!node) return;
+      const offset = 40 / zoom;
+      const copy = duplicateNode(
+        node,
+        {
+          id: newId(),
+          name: duplicateName(node.name, state.nodes),
+          position: { x: node.position.x + offset, y: node.position.y + offset },
+        },
+        newId,
+      );
+      dispatch({ type: 'nodeAdded', node: copy });
+      selectNode(copy.id);
+    },
+    [state.nodes, zoom, dispatch, selectNode],
+  );
 
   // Release the PDF document when it is replaced or the app unmounts.
   useEffect(() => {
@@ -387,7 +422,7 @@ export function App() {
     }
     const kind = PLACE_TOOLS.find((p) => p.tool === tool)?.kind;
     if (!kind) return;
-    const node = createNode(kind, position, state.nodes, placingType);
+    const node = createNode(catalog, kind, position, state.nodes, placingType);
     if (!node) return;
     dispatch({ type: 'nodeAdded', node });
     selectNode(node.id);
@@ -410,6 +445,7 @@ export function App() {
         });
       }
     }
+    items.push({ label: `Duplikovat (${MOD_KEY} + D)`, onSelect: () => duplicate(node.id) });
     items.push({ label: 'Smazat', danger: true, onSelect: () => deleteNode(node.id) });
     return items;
   };
@@ -488,24 +524,24 @@ export function App() {
 
   const handleCropRegion = useCallback(
     (region: Rect, add: boolean) => dispatch({ type: 'cropRegionAdded', region, replace: !add }),
-    [],
+    [dispatch],
   );
   const handleCropRegionRemove = useCallback(
     (index: number) => dispatch({ type: 'cropRegionRemoved', index }),
-    [],
+    [dispatch],
   );
 
   // Autosave (debounced) after the restore attempt, once there is a floor plan.
   useEffect(() => {
     if (!restoreDone || !state.floorPlan) return;
     const timer = setTimeout(() => {
-      saveCurrentProject(serializeProject(state, library.types)).catch((err: unknown) => {
+      saveCurrentProject(serializeProject(state, library.types, catalog)).catch((err: unknown) => {
         console.error('Autosave failed', err);
         setNotice('Automatické uložení selhalo. Uložte projekt do souboru (Projekt → Uložit).');
       });
     }, 800);
     return () => clearTimeout(timer);
-  }, [state, library.types, restoreDone]);
+  }, [state, library.types, catalog, restoreDone]);
 
   // Printing: deselect, take a plan snapshot on the next frame, then open the print dialog.
   useEffect(() => {
@@ -527,7 +563,7 @@ export function App() {
   const saveProjectFile = () => {
     downloadFile(
       projectFileName(state),
-      JSON.stringify(serializeProject(state, library.types)),
+      JSON.stringify(serializeProject(state, library.types, catalog)),
       'application/json',
     );
   };
@@ -551,24 +587,107 @@ export function App() {
     }
     if (!confirmReplace()) return;
     dispatch({ type: 'projectLoaded', state: parsed.state });
+    if (parsed.catalogAdded > 0) setCatalog(parsed.catalog);
     mergeTypes(parsed.consumerTypes);
     setPdf(null);
     selectNode(null);
     setBranchDraft(null);
     setToolState('pan');
-    setInfo(`Otevřen projekt ${file.name}.`);
+    setInfo(
+      parsed.catalogAdded > 0
+        ? `Otevřen projekt ${file.name}. Do katalogu přibylo ${parsed.catalogAdded} ${czPlural(parsed.catalogAdded, 'položka', 'položky', 'položek')} z projektu.`
+        : `Otevřen projekt ${file.name}.`,
+    );
   };
+
+  // Global keyboard shortcuts (see shortcuts.ts).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, select, textarea, .dialog')) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (mod && key === 's') {
+        e.preventDefault();
+        if (state.floorPlan) saveProjectFile();
+        return;
+      }
+      if (mod && key === 'd') {
+        e.preventDefault();
+        if (selectedNodeId) duplicate(selectedNodeId);
+        return;
+      }
+      if (e.key === '?') {
+        setShortcutsOpen(true);
+        return;
+      }
+      if (!mod && !e.altKey && state.floorPlan && !branchDraft) {
+        const tools: Record<string, Tool> = {
+          h: 'pan',
+          k: 'branch',
+          '1': 'place-source',
+          '2': 'place-distributor',
+          '3': 'place-consumer',
+        };
+        const next = tools[key];
+        if (next) {
+          setTool(next);
+          return;
+        }
+        if (key === 'f') {
+          setFitRequest((n) => n + 1);
+          return;
+        }
+      }
+      if (branchDraft) {
+        if (e.key === 'Escape') setBranchDraft(null);
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault();
+          setBranchDraft({ ...branchDraft, route: branchDraft.route.slice(0, -1) });
+        }
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
+        e.preventDefault();
+        deleteNode(selectedNodeId);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBranchId) {
+        e.preventDefault();
+        deleteBranch(selectedBranchId);
+      } else if (e.key === 'Escape' && (isPlaceTool(tool) || tool === 'branch')) {
+        setToolState('pan');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const { floorPlan, scale, calibration, cropRegions } = state;
   const bom = useMemo(
     () => buildBom(catalog, state.nodes, state.branches, scale),
-    [state.nodes, state.branches, scale],
+    [catalog, state.nodes, state.branches, scale],
   );
   const analysis: NetworkAnalysis = useMemo(
     () => analyzeNetwork(catalog, state.nodes, state.branches, scale),
-    [state.nodes, state.branches, scale],
+    [catalog, state.nodes, state.branches, scale],
   );
   const severities = useMemo(() => severityById(analysis.issues), [analysis]);
+  // Undo history counts as use, so undo can never bring back a deleted catalog entry.
+  const usage = useMemo(
+    () =>
+      catalogUsage(catalog, [...history.past, history.present, ...history.future], library.types),
+    [catalog, history, library.types],
+  );
   // Branch colour reflects load and length problems only (not e.g. connector mismatch).
   const branchSeverities = useMemo(
     () => severityById(analysis.issues.filter((i) => BRANCH_COLOR_CODES.has(i.code))),
@@ -576,7 +695,14 @@ export function App() {
   );
   const branchViews = state.branches
     .map((b) =>
-      branchView(b, state.nodes, scale, analysis.branches.get(b.id), branchSeverities.get(b.id)),
+      branchView(
+        catalog,
+        b,
+        state.nodes,
+        scale,
+        analysis.branches.get(b.id),
+        branchSeverities.get(b.id),
+      ),
     )
     .filter((v): v is BranchView => v !== null);
   const nameOfIssue = (issue: Issue) => issueSubject(issue, state.nodes, state.branches);
@@ -615,6 +741,24 @@ export function App() {
         >
           {loading ? 'Načítám…' : 'Projekt ▾'}
         </button>
+        <div className="toolbar-group" role="group" aria-label="Historie">
+          <button
+            onClick={undo}
+            disabled={!canUndo(history)}
+            title={`Zpět (${MOD_KEY} + Z)`}
+            aria-label="Zpět"
+          >
+            ↶
+          </button>
+          <button
+            onClick={redo}
+            disabled={!canRedo(history)}
+            title={`Znovu (${MOD_KEY} + Shift + Z)`}
+            aria-label="Znovu"
+          >
+            ↷
+          </button>
+        </div>
         <div className="toolbar-group" role="group" aria-label="Nástroj">
           <button
             className={tool === 'pan' ? 'active' : ''}
@@ -627,8 +771,9 @@ export function App() {
             className={tool === 'calibrate' ? 'active' : ''}
             onClick={() => setTool('calibrate')}
             disabled={!floorPlan}
+            title="Kalibrovat měřítko podle úsečky známé délky"
           >
-            Kalibrovat měřítko
+            Měřítko
           </button>
           <button
             className={tool === 'crop' ? 'active' : ''}
@@ -678,10 +823,28 @@ export function App() {
         <button onClick={() => setBomOpen(true)} disabled={state.branches.length === 0}>
           Seznam kabelů
         </button>
-        <button onClick={() => setFitRequest((n) => n + 1)} disabled={!floorPlan}>
-          Přizpůsobit
+        <button
+          onClick={() => setFitRequest((n) => n + 1)}
+          disabled={!floorPlan}
+          title="Přizpůsobit zobrazení (F)"
+          aria-label="Přizpůsobit zobrazení"
+        >
+          ⤢
         </button>
         <span className="toolbar-zoom">{formatNumber(zoom * 100, 0)} %</span>
+        <button
+          onClick={() => setCatalogOpen(true)}
+          title="Konektory, kabely, délky a nastavení výpočtů"
+        >
+          Katalog
+        </button>
+        <button
+          onClick={() => setShortcutsOpen(true)}
+          title="Klávesové zkratky (?)"
+          aria-label="Nápověda"
+        >
+          ?
+        </button>
       </header>
 
       <main className="workspace">
@@ -844,7 +1007,7 @@ export function App() {
                 }}
                 onEdit={(type) => setEditingType({ type, mode: 'edit' })}
                 onDelete={deleteConsumerType}
-                onCreate={() => setEditingType({ type: newConsumerType(), mode: 'new' })}
+                onCreate={() => setEditingType({ type: newConsumerType(catalog), mode: 'new' })}
                 onAddPredefined={() => {
                   const added = library.addPredefined();
                   setInfo(
@@ -956,6 +1119,22 @@ export function App() {
         image={printJob?.image ?? null}
         issueSubject={nameOfIssue}
       />
+
+      {catalogOpen && (
+        <CatalogDialog
+          catalog={catalog}
+          usage={usage}
+          onReset={() => resetCatalog(catalog, defaultCatalog, usage)}
+          onSave={(next) => {
+            setCatalog(next);
+            setCatalogOpen(false);
+            setInfo('Katalog uložen. Výpočty se přepočítaly.');
+          }}
+          onCancel={() => setCatalogOpen(false)}
+        />
+      )}
+
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
 
       {contextMenu && (
         <ContextMenu

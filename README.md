@@ -7,6 +7,21 @@ rozvaděče, spotřebiče, kabelové větve, kontrola zatížení a seznam potř
 > zařízení ani posouzení kvalifikovaným odborníkem. Všechny hodnoty v katalogu (zejména nosnost
 > kabelů) jsou orientační a je nutné je ověřit.
 
+## Co umí
+
+- nahrání půdorysu (obrázek nebo PDF, výběr stránky, výřez oblastí) a kalibrace měřítka,
+- rozmístění přípojek, rozvaděčů a spotřebičů z knihovny typů,
+- kreslení kabelů, výpočet délek a výběr standardních kusů (včetně ručního přepsání),
+- kontrola přetížení, jističů, symetrie fází a úbytku napětí,
+- seznam kabelů s exportem do CSV, tiskový report (PDF), uložení a otevření projektu,
+- automatické ukládání rozpracovaného projektu v prohlížeči,
+- úprava katalogu (konektory, kabely, standardní délky, jističe, parametry výpočtů),
+- zpět / znovu a klávesové zkratky (nápověda pod tlačítkem **?**).
+
+Katalog i knihovna typů spotřebičů se ukládají v prohlížeči a jsou společné pro všechny projekty.
+Soubor projektu obsahuje i použité položky katalogu a typy spotřebičů, takže ho lze otevřít na
+jiném počítači.
+
 ## Vývoj
 
 Požadavky: Node.js 22+.
