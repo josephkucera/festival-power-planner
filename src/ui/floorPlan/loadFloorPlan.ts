@@ -21,47 +21,68 @@ export function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
-async function rasterizePdf(file: File): Promise<string> {
+/** An opened PDF kept in memory so the user can switch pages without re-uploading. */
+export interface PdfSource {
+  fileName: string;
+  pageCount: number;
+  /** Render a 1-based page to a PNG data URL whose longer side is `maxSize` px. */
+  renderPage(pageNumber: number, maxSize: number): Promise<string>;
+  destroy(): Promise<void>;
+}
+
+export async function openPdf(file: File): Promise<PdfSource> {
   const pdfjs = await import('pdfjs-dist');
   const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-  const data = new Uint8Array(await file.arrayBuffer());
-  const loadingTask = pdfjs.getDocument({ data });
-  try {
-    const pdf = await loadingTask.promise;
-    const page = await pdf.getPage(1);
-    const base = page.getViewport({ scale: 1 });
-    const scale = PDF_TARGET_SIZE / Math.max(base.width, base.height);
-    const viewport = page.getViewport({ scale });
+  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const pdf = await loadingTask.promise;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(viewport.width);
-    canvas.height = Math.round(viewport.height);
-    await page.render({ canvas, viewport, background: 'white' }).promise;
-    return canvas.toDataURL('image/png');
-  } finally {
-    await loadingTask.destroy();
-  }
+  return {
+    fileName: file.name,
+    pageCount: pdf.numPages,
+    async renderPage(pageNumber, maxSize) {
+      const page = await pdf.getPage(pageNumber);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: maxSize / Math.max(base.width, base.height) });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      await page.render({ canvas, viewport, background: 'white' }).promise;
+      page.cleanup();
+      return canvas.toDataURL('image/png');
+    },
+    destroy: () => loadingTask.destroy(),
+  };
 }
 
 export function isPdf(file: File): boolean {
   return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 }
 
-/** Load an image or the first page of a PDF as a floor plan. */
-export async function loadFloorPlan(file: File): Promise<FloorPlan> {
-  const pdf = isPdf(file);
-  if (!pdf && !file.type.startsWith('image/')) {
+export function assertSupported(file: File): void {
+  if (!isPdf(file) && !file.type.startsWith('image/')) {
     throw new Error('Nepodporovaný formát souboru. Nahrajte obrázek nebo PDF.');
   }
-  const src = pdf ? await rasterizePdf(file) : await readAsDataUrl(file);
+}
+
+async function floorPlanFromSrc(
+  src: string,
+  fileName: string,
+  extra: Pick<FloorPlan, 'sourceKind'> & Partial<Pick<FloorPlan, 'page'>>,
+): Promise<FloorPlan> {
   const img = await loadImageElement(src);
-  return {
-    src,
-    width: img.naturalWidth,
-    height: img.naturalHeight,
-    fileName: file.name,
-    sourceKind: pdf ? 'pdf' : 'image',
-  };
+  return { src, width: img.naturalWidth, height: img.naturalHeight, fileName, ...extra };
+}
+
+export async function loadImageFloorPlan(file: File): Promise<FloorPlan> {
+  return floorPlanFromSrc(await readAsDataUrl(file), file.name, { sourceKind: 'image' });
+}
+
+export async function loadPdfPageFloorPlan(pdf: PdfSource, pageNumber: number): Promise<FloorPlan> {
+  const src = await pdf.renderPage(pageNumber, PDF_TARGET_SIZE);
+  return floorPlanFromSrc(src, pdf.fileName, {
+    sourceKind: 'pdf',
+    page: { number: pageNumber, count: pdf.pageCount },
+  });
 }
