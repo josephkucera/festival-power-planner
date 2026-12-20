@@ -24,7 +24,13 @@ describe('planReducer', () => {
       calibration: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, realLength: 5 },
     });
     const state = planReducer(calibrated, { type: 'floorPlanLoaded', floorPlan: plan });
-    expect(state).toEqual({ floorPlan: plan, calibration: null, scale: null, cropRegions: [] });
+    expect(state).toEqual({
+      floorPlan: plan,
+      calibration: null,
+      scale: null,
+      cropRegions: [],
+      nodes: [],
+    });
   });
 
   it('clears the calibration', () => {
@@ -83,5 +89,34 @@ describe('crop regions', () => {
     expect(
       planReducer(cropped, { type: 'floorPlanLoaded', floorPlan: { ...plan } }).cropRegions,
     ).toEqual([]);
+  });
+});
+
+describe('nodes', () => {
+  const consumer = {
+    kind: 'consumer' as const,
+    id: 'c1',
+    name: 'Kávovar',
+    power: 3000,
+    powerFactor: 1,
+    phases: 1 as const,
+    plugConnectorId: 'schuko-230-16',
+    position: { x: 1, y: 2 },
+  };
+
+  it('adds, updates and removes nodes', () => {
+    let state = planReducer(initialPlanState, { type: 'nodeAdded', node: consumer });
+    state = planReducer(state, {
+      type: 'nodeUpdated',
+      node: { ...consumer, position: { x: 50, y: 60 } },
+    });
+    expect(state.nodes).toEqual([{ ...consumer, position: { x: 50, y: 60 } }]);
+    state = planReducer(state, { type: 'nodeRemoved', id: 'c1' });
+    expect(state.nodes).toEqual([]);
+  });
+
+  it('keeps nodes when a new floor plan is loaded', () => {
+    const state = planReducer(initialPlanState, { type: 'nodeAdded', node: consumer });
+    expect(planReducer(state, { type: 'floorPlanLoaded', floorPlan: plan }).nodes).toHaveLength(1);
   });
 });

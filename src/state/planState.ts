@@ -1,5 +1,5 @@
 import { clipRect, scaleFromCalibration, type Rect } from '../domain/geometry';
-import type { Point, Scale } from '../domain/model';
+import type { Id, PlanNode, Point, Scale } from '../domain/model';
 
 export interface FloorPlan {
   /** Image data URL (PDF pages are rasterized to PNG). */
@@ -29,6 +29,8 @@ export interface PlanState {
    * Cropping only masks the image, so plan coordinates and the scale stay valid.
    */
   cropRegions: Rect[];
+  /** Placed sources, distribution boards and consumers (positions in plan pixels). */
+  nodes: PlanNode[];
 }
 
 export type PlanAction =
@@ -37,19 +39,24 @@ export type PlanAction =
   | { type: 'calibrationCleared' }
   | { type: 'cropRegionAdded'; region: Rect; replace: boolean }
   | { type: 'cropRegionRemoved'; index: number }
-  | { type: 'cropCleared' };
+  | { type: 'cropCleared' }
+  | { type: 'nodeAdded'; node: PlanNode }
+  | { type: 'nodeUpdated'; node: PlanNode }
+  | { type: 'nodeRemoved'; id: Id };
 
 export const initialPlanState: PlanState = {
   floorPlan: null,
   calibration: null,
   scale: null,
   cropRegions: [],
+  nodes: [],
 };
 
 export function planReducer(state: PlanState, action: PlanAction): PlanState {
   switch (action.type) {
     case 'floorPlanLoaded':
       // A new floor plan has its own pixel space, so the old scale and crop no longer apply.
+      // Nodes are kept so that re-uploading an updated plan does not lose the work.
       return {
         ...state,
         floorPlan: action.floorPlan,
@@ -81,5 +88,14 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
       return { ...state, cropRegions: state.cropRegions.filter((_, i) => i !== action.index) };
     case 'cropCleared':
       return { ...state, cropRegions: [] };
+    case 'nodeAdded':
+      return { ...state, nodes: [...state.nodes, action.node] };
+    case 'nodeUpdated':
+      return {
+        ...state,
+        nodes: state.nodes.map((n) => (n.id === action.node.id ? action.node : n)),
+      };
+    case 'nodeRemoved':
+      return { ...state, nodes: state.nodes.filter((n) => n.id !== action.id) };
   }
 }
