@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { defaultCatalog } from '../src/catalog';
 import { initialPlanState, planReducer, type FloorPlan } from '../src/state/planState';
 
 const plan: FloorPlan = {
@@ -97,6 +98,8 @@ describe('nodes', () => {
     kind: 'consumer' as const,
     id: 'c1',
     name: 'Kávovar',
+    typeId: 't1',
+    icon: '☕',
     power: 3000,
     powerFactor: 1,
     phases: 1 as const,
@@ -115,8 +118,35 @@ describe('nodes', () => {
     expect(state.nodes).toEqual([]);
   });
 
-  it('keeps nodes when a new floor plan is loaded', () => {
+  it('starts a new project when a floor plan is loaded', () => {
+    let state = planReducer(initialPlanState, { type: 'floorPlanLoaded', floorPlan: plan });
+    state = planReducer(state, { type: 'nodeAdded', node: consumer });
+    state = planReducer(state, {
+      type: 'cropRegionAdded',
+      region: { x: 0, y: 0, width: 10, height: 10 },
+      replace: true,
+    });
+    const next = { ...plan, fileName: 'jiny.pdf' };
+    expect(planReducer(state, { type: 'floorPlanLoaded', floorPlan: next })).toEqual({
+      ...initialPlanState,
+      floorPlan: next,
+    });
+  });
+
+  it('updates instances when their type changes', () => {
     const state = planReducer(initialPlanState, { type: 'nodeAdded', node: consumer });
-    expect(planReducer(state, { type: 'floorPlanLoaded', floorPlan: plan }).nodes).toHaveLength(1);
+    const updated = planReducer(state, {
+      type: 'consumerTypeUpdated',
+      catalog: defaultCatalog,
+      consumerType: {
+        id: 't1',
+        name: 'Kávovar',
+        icon: '🔥',
+        plugConnectorId: 'cee-400-16',
+        power: 6000,
+        powerFactor: 1,
+      },
+    });
+    expect(updated.nodes[0]).toMatchObject({ icon: '🔥', power: 6000, phases: 3, name: 'Kávovar' });
   });
 });

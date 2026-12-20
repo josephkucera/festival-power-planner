@@ -1,5 +1,7 @@
 import { clipRect, scaleFromCalibration, type Rect } from '../domain/geometry';
-import type { Id, PlanNode, Point, Scale } from '../domain/model';
+import type { Catalog } from '../domain/catalog';
+import { syncConsumersWithType } from '../domain/consumerTypes';
+import type { ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 
 export interface FloorPlan {
   /** Image data URL (PDF pages are rasterized to PNG). */
@@ -42,7 +44,9 @@ export type PlanAction =
   | { type: 'cropCleared' }
   | { type: 'nodeAdded'; node: PlanNode }
   | { type: 'nodeUpdated'; node: PlanNode }
-  | { type: 'nodeRemoved'; id: Id };
+  | { type: 'nodeRemoved'; id: Id }
+  /** A library type was edited: update all its instances. */
+  | { type: 'consumerTypeUpdated'; consumerType: ConsumerType; catalog: Catalog };
 
 export const initialPlanState: PlanState = {
   floorPlan: null,
@@ -55,15 +59,8 @@ export const initialPlanState: PlanState = {
 export function planReducer(state: PlanState, action: PlanAction): PlanState {
   switch (action.type) {
     case 'floorPlanLoaded':
-      // A new floor plan has its own pixel space, so the old scale and crop no longer apply.
-      // Nodes are kept so that re-uploading an updated plan does not lose the work.
-      return {
-        ...state,
-        floorPlan: action.floorPlan,
-        calibration: null,
-        scale: null,
-        cropRegions: [],
-      };
+      // Every uploaded floor plan (or PDF page) starts a new project.
+      return { ...initialPlanState, floorPlan: action.floorPlan };
     case 'calibrationSet': {
       const { a, b, realLength } = action.calibration;
       return {
@@ -97,5 +94,10 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
       };
     case 'nodeRemoved':
       return { ...state, nodes: state.nodes.filter((n) => n.id !== action.id) };
+    case 'consumerTypeUpdated':
+      return {
+        ...state,
+        nodes: syncConsumersWithType(action.catalog, state.nodes, action.consumerType),
+      };
   }
 }
