@@ -1,0 +1,213 @@
+:root {
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  color: #1c1c1e;
+  --border: #d0d0d5;
+  --muted: #6b6b73;
+  --accent: #1864ab;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #f7f7f8;
+}
+
+.toolbar h1 {
+  font-size: 16px;
+  margin: 0 12px 0 0;
+}
+
+.toolbar-group {
+  display: flex;
+}
+
+.toolbar-group button {
+  border-radius: 0;
+}
+
+.toolbar-group button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.toolbar-group button:last-child {
+  border-radius: 0 6px 6px 0;
+  margin-left: -1px;
+}
+
+.toolbar-zoom {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  font: inherit;
+  font-size: 14px;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.active,
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.banner {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.banner-info {
+  background: rgb(231 245 255 / 92%);
+}
+
+.banner-error {
+  background: #fff5f5;
+  color: #c92a2a;
+}
+
+.workspace {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Banners overlay the canvas so showing them never shifts the plan. */
+.banners {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.banners .banner {
+  pointer-events: auto;
+}
+
+.plan-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #e9e9ec;
+}
+
+.plan-canvas.tool-pan {
+  cursor: grab;
+}
+
+.plan-canvas.tool-calibrate {
+  cursor: crosshair;
+}
+
+.plan-canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.statusbar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  background: #f7f7f8;
+}
+
+.statusbar .disclaimer {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 30%);
+}
+
+.dialog {
+  width: 360px;
+  padding: 20px;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 20%);
+}
+
+.dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.dialog input {
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.dialog-error {
+  color: #c92a2a;
+  font-size: 13px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
