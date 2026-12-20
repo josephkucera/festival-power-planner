@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   boundingRect,
   clipRect,
+  distanceToSegment,
+  longestSegmentMidpoint,
+  nearestSegmentIndex,
   polylineLength,
   rectContains,
   rectFromPoints,
@@ -76,5 +79,31 @@ describe('rectangles', () => {
     const r = { x: 0, y: 0, width: 10, height: 10 };
     expect(rectContains(r, { x: 10, y: 5 })).toBe(true);
     expect(rectContains(r, { x: 11, y: 5 })).toBe(false);
+  });
+});
+
+describe('polyline helpers', () => {
+  const line = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 300 },
+  ];
+
+  const [a, b] = [line[0] ?? { x: 0, y: 0 }, line[1] ?? { x: 0, y: 0 }];
+
+  it('measures distance to a segment', () => {
+    expect(distanceToSegment({ x: 50, y: 10 }, a, b)).toBe(10);
+    expect(distanceToSegment({ x: -30, y: 40 }, a, b)).toBe(50);
+  });
+
+  it('finds the nearest segment', () => {
+    expect(nearestSegmentIndex(line, { x: 40, y: 5 })).toBe(0);
+    expect(nearestSegmentIndex(line, { x: 110, y: 200 })).toBe(1);
+    expect(nearestSegmentIndex([{ x: 0, y: 0 }], { x: 1, y: 1 })).toBe(-1);
+  });
+
+  it('places a label on the longest segment', () => {
+    expect(longestSegmentMidpoint(line)).toEqual({ x: 100, y: 150 });
+    expect(longestSegmentMidpoint([])).toBeNull();
   });
 });
