@@ -192,7 +192,7 @@ export function PlanCanvas({
             )}
           </Layer>
           {tool === 'crop' && (
-            <Layer listening={false}>
+            <Layer>
               {cropRegions.map((r, i) => (
                 <Rect
                   key={i}
@@ -200,8 +200,19 @@ export function PlanCanvas({
                   stroke={CROP_COLOR}
                   strokeWidth={2 * px}
                   dash={[8 * px, 5 * px]}
+                  listening={false}
                 />
               ))}
+              {!cropStart &&
+                cropRegions.map((r, i) => (
+                  <RemoveButton
+                    key={i}
+                    x={r.x + r.width}
+                    y={r.y}
+                    px={px}
+                    onRemove={() => onCropRegionRemove(i)}
+                  />
+                ))}
               {cropStart && pointer && (
                 <Rect
                   {...rectFromPoints(cropStart, pointer)}
@@ -231,6 +242,56 @@ export function PlanCanvas({
         </Stage>
       )}
     </div>
+  );
+}
+
+/** Small × button for removing a crop region; constant size on screen. */
+function RemoveButton({
+  x,
+  y,
+  px,
+  onRemove,
+}: {
+  x: number;
+  y: number;
+  px: number;
+  onRemove: () => void;
+}) {
+  const r = 10 * px;
+  const arm = 4 * px;
+  const setCursor = (e: KonvaEventObject<MouseEvent>, cursor: string) => {
+    const container = e.target.getStage()?.container();
+    if (container) container.style.cursor = cursor;
+  };
+  return (
+    <Group
+      x={x}
+      y={y}
+      onMouseDown={(e) => {
+        // Do not start a new crop drag from the button.
+        e.cancelBubble = true;
+        if (e.evt.button === 0) onRemove();
+      }}
+      onClick={(e) => {
+        e.cancelBubble = true;
+      }}
+      onMouseEnter={(e) => setCursor(e, 'pointer')}
+      onMouseLeave={(e) => setCursor(e, '')}
+    >
+      <Circle radius={r} fill="white" stroke={CROP_COLOR} strokeWidth={1.5 * px} />
+      <Line
+        points={[-arm, -arm, arm, arm]}
+        stroke={CROP_COLOR}
+        strokeWidth={2 * px}
+        lineCap="round"
+      />
+      <Line
+        points={[-arm, arm, arm, -arm]}
+        stroke={CROP_COLOR}
+        strokeWidth={2 * px}
+        lineCap="round"
+      />
+    </Group>
   );
 }
 

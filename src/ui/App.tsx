@@ -185,8 +185,8 @@ export function App() {
           )}
           {floorPlan && tool === 'crop' && (
             <div className="banner banner-info">
-              Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, Alt + klik
-              oblast odebere. Zbytek půdorysu se skryje.
+              Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem (nebo
+              Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
             </div>
           )}
         </div>
