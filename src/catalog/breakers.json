@@ -1,0 +1,14 @@
+[
+  { "ratedCurrent": 6, "characteristic": "B" },
+  { "ratedCurrent": 10, "characteristic": "B" },
+  { "ratedCurrent": 13, "characteristic": "B" },
+  { "ratedCurrent": 16, "characteristic": "B" },
+  { "ratedCurrent": 16, "characteristic": "C" },
+  { "ratedCurrent": 20, "characteristic": "B" },
+  { "ratedCurrent": 25, "characteristic": "B" },
+  { "ratedCurrent": 32, "characteristic": "B" },
+  { "ratedCurrent": 32, "characteristic": "C" },
+  { "ratedCurrent": 40, "characteristic": "C" },
+  { "ratedCurrent": 50, "characteristic": "C" },
+  { "ratedCurrent": 63, "characteristic": "C" }
+]

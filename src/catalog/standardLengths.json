@@ -1,0 +1,4 @@
+[
+  { "voltage": 230, "lengths": [5, 10] },
+  { "voltage": 400, "lengths": [10, 25] }
+]
