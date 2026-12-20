@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { defaultCatalog as catalog, exampleConsumerTypes } from '../src/catalog';
+import { createBranch, resolveConnection } from '../src/domain/branches';
+import { createConsumerFromType } from '../src/domain/consumerTypes';
+import { createSource } from '../src/domain/nodes';
+import { initialPlanState, planReducer, type PlanState } from '../src/state/planState';
+import { parseProject, projectFileName, serializeProject } from '../src/state/projectFile';
+
+const found = exampleConsumerTypes.find((t) => t.plugConnectorId === 'cee-400-16');
+if (!found) throw new Error('missing example');
+const type = found;
+
+function sampleState(): PlanState {
+  const source = createSource(catalog, { id: 'P', name: 'P', position: { x: 0, y: 0 } });
+  const consumer = createConsumerFromType(catalog, type, {
+    id: 'C',
+    name: 'Kávovar',
+    position: { x: 100, y: 0 },
+  });
+  let state = planReducer(initialPlanState, {
+    type: 'floorPlanLoaded',
+    floorPlan: {
+      src: 'data:image/png;base64,AAAA',
+      width: 800,
+      height: 600,
+      fileName: 'Hala Á.pdf',
+      sourceKind: 'pdf',
+      page: { number: 2, count: 3 },
+    },
+  });
+  state = planReducer(state, {
+    type: 'calibrationSet',
+    calibration: { a: { x: 0, y: 0 }, b: { x: 200, y: 0 }, realLength: 10 },
+  });
+  state = planReducer(state, {
+    type: 'cropRegionAdded',
+    region: { x: 0, y: 0, width: 400, height: 300 },
+    replace: true,
+  });
+  state = planReducer(state, { type: 'nodeAdded', node: source });
+  state = planReducer(state, { type: 'nodeAdded', node: consumer });
+  const r = resolveConnection(state.nodes, [], 'P', 'C');
+  if (!r.ok) throw new Error();
+  const branch = createBranch(catalog, state.nodes, {
+    id: 'B',
+    from: r.from,
+    toNodeId: 'C',
+    route: [{ x: 50, y: 50 }],
+  });
+  return planReducer(state, {
+    type: 'branchAdded',
+    branch: { ...branch, override: { pieces: [10] } },
+  });
+}
+
+describe('project file', () => {
+  const state = sampleState();
+  const file = serializeProject(state, exampleConsumerTypes, new Date('2026-12-20T10:00:00Z'));
+
+  it('embeds only the consumer types used in the project', () => {
+    expect(file.consumerTypes).toEqual([type]);
+    expect(file).toMatchObject({ format: 'festival-power-planner', version: 1 });
+  });
+
+  it('round-trips through JSON', () => {
+    const parsed = parseProject(catalog, JSON.parse(JSON.stringify(file)));
+    expect(parsed).toEqual({ ok: true, state, consumerTypes: [type] });
+  });
+
+  it('rejects other files, newer versions and broken data', () => {
+    const problem = (data: unknown) => {
+      const r = parseProject(catalog, data);
+      return r.ok ? null : r.problem;
+    };
+    expect(problem({ hello: 1 })).toBe('not-a-project');
+    expect(problem({ ...file, version: 99 })).toBe('newer-version');
+    expect(problem({ ...file, nodes: [{ kind: 'consumer', id: 'x' }] })).toBe('invalid-data');
+    expect(
+      problem({ ...file, branches: [{ ...file.branches[0], cableTypeId: 'unknown-cable' }] }),
+    ).toBe('unknown-reference');
+  });
+
+  it('drops branches pointing to missing nodes', () => {
+    const parsed = parseProject(catalog, { ...file, nodes: file.nodes.slice(0, 1) });
+    expect(parsed.ok && parsed.state.branches).toEqual([]);
+  });
+
+  it('builds a safe file name', () => {
+    expect(projectFileName(state, new Date('2026-12-20T10:00:00Z'))).toBe(
+      'hala-a-2026-12-20.fpp.json',
+    );
+    expect(projectFileName(initialPlanState, new Date('2026-12-20T10:00:00Z'))).toBe(
+      'projekt-2026-12-20.fpp.json',
+    );
+  });
+});
