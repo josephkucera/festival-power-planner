@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { czPlural, parsePieces, parsePositiveNumber } from '../src/ui/format';
+import {
+  czPlural,
+  parseNonNegativeNumber,
+  parsePieces,
+  parsePositiveNumber,
+} from '../src/ui/format';
 
 describe('parsePositiveNumber', () => {
   it('accepts decimal comma and point', () => {
@@ -39,5 +44,14 @@ describe('czPlural', () => {
       'chyb',
       'chyb',
     ]);
+  });
+});
+
+describe('parseNonNegativeNumber', () => {
+  it('accepts zero and decimals, rejects negatives and text', () => {
+    expect(parseNonNegativeNumber('0')).toBe(0);
+    expect(parseNonNegativeNumber(' 0,25 ')).toBe(0.25);
+    expect(parseNonNegativeNumber('-1')).toBeNull();
+    expect(parseNonNegativeNumber('abc')).toBeNull();
   });
 });

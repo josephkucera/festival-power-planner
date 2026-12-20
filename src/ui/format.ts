@@ -8,6 +8,14 @@ export function parsePositiveNumber(input: string): number | null {
   return value > 0 && Number.isFinite(value) ? value : null;
 }
 
+/** Parse a non-negative decimal number (0 allowed), e.g. "0", "0,5", "12.5". */
+export function parseNonNegativeNumber(input: string): number | null {
+  const normalized = input.trim().replace(/\s+/g, '').replace(',', '.');
+  if (!/^\d+(\.\d+)?$|^\.\d+$/.test(normalized)) return null;
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
+
 const numberFormat = (digits: number) =>
   new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: digits });
 
