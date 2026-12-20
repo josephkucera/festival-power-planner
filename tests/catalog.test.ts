@@ -30,6 +30,21 @@ describe('default catalog integrity', () => {
     });
   });
 
+  it('has element defaults that reference existing connectors', () => {
+    const d = defaultCatalog.defaults;
+    for (const id of [
+      d.sourceConnectorId,
+      d.distributorInputConnectorId,
+      d.consumerPlugConnectorId,
+      ...d.distributorOutputConnectorIds,
+    ]) {
+      expect(() => findConnector(defaultCatalog, id)).not.toThrow();
+    }
+    expect(d.consumerPower).toBeGreaterThan(0);
+    expect(d.consumerPowerFactor).toBeGreaterThan(0);
+    expect(d.consumerPowerFactor).toBeLessThanOrEqual(1);
+  });
+
   it('throws for unknown ids', () => {
     expect(() => findConnector(defaultCatalog, 'nope')).toThrow();
     expect(() => standardLengthsFor(defaultCatalog, 120)).toThrow();

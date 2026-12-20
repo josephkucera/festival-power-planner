@@ -2,6 +2,7 @@ import type { Catalog } from '../domain/catalog';
 import breakers from './breakers.json';
 import cableTypes from './cableTypes.json';
 import connectors from './connectors.json';
+import defaults from './defaults.json';
 import settings from './settings.json';
 import standardLengths from './standardLengths.json';
 
@@ -15,4 +16,5 @@ export const defaultCatalog = {
   breakers,
   standardLengths,
   settings,
+  defaults,
 } as Catalog;
