@@ -23,6 +23,7 @@ import {
   resolveConnection,
   type ConnectProblem,
 } from '../domain/branches';
+import { bomToCsv, buildBom } from '../domain/bom';
 import { findConnector } from '../domain/catalog';
 import {
   applyConsumerType,
@@ -32,7 +33,16 @@ import {
 } from '../domain/consumerTypes';
 import type { Branch, Consumer, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 import { createDistributor, createSource, nextNodeName } from '../domain/nodes';
+import { loadCurrentProject, saveCurrentProject } from '../state/autosave';
 import { useConsumerLibrary } from '../state/consumerLibrary';
+import {
+  parseProject,
+  projectFileName,
+  serializeProject,
+  type ProjectProblem,
+} from '../state/projectFile';
+import { BomDialog } from './BomDialog';
+import { PrintReport } from './PrintReport';
 import { initialPlanState, planReducer } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
 import { DEFAULT_CONSUMER_ICON } from './consumerIcons';
@@ -151,6 +161,22 @@ function issueSubject(issue: Issue, nodes: PlanNode[], branches: Branch[]): stri
   return branch ? `Kabel ${nameOf(branch.from.nodeId)} → ${nameOf(branch.to.nodeId)}` : 'Kabel';
 }
 
+const PROJECT_PROBLEMS: Record<ProjectProblem, string> = {
+  'not-a-project': 'Soubor není projekt Festival Power Planner.',
+  'newer-version': 'Projekt je z novější verze aplikace.',
+  'invalid-data': 'Soubor projektu je poškozený.',
+  'unknown-reference': 'Projekt používá konektory nebo kabely, které nejsou v katalogu.',
+};
+
+function downloadFile(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function newConsumerType(): ConsumerType {
   return {
     id: newId(),
@@ -182,9 +208,35 @@ export function App() {
   /** PDF whose page the user is choosing (new upload or the current PDF). */
   const [pagePicker, setPagePicker] = useState<PdfSource | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const projectInputRef = useRef<HTMLInputElement>(null);
+  const exportRef = useRef<(() => string | null) | null>(null);
+  const [projectMenu, setProjectMenu] = useState<Point | null>(null);
+  const [bomOpen, setBomOpen] = useState(false);
+  const [printRequest, setPrintRequest] = useState(0);
+  const [printJob, setPrintJob] = useState<{ id: number; image: string | null } | null>(null);
+  /** Neutral information banner (e.g. restored project). */
+  const [info, setInfo] = useState<string | null>(null);
+  const [restoreDone, setRestoreDone] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<Id | null>(null);
   const selectedNode = state.nodes.find((n) => n.id === selectedNodeId) ?? null;
   const library = useConsumerLibrary(catalog);
+  const { mergeTypes } = library;
+
+  // Restore the autosaved project once on start.
+  useEffect(() => {
+    loadCurrentProject()
+      .then((data) => {
+        if (!data) return;
+        const parsed = parseProject(catalog, data);
+        if (!parsed.ok || !parsed.state.floorPlan) return;
+        dispatch({ type: 'projectLoaded', state: parsed.state });
+        mergeTypes(parsed.consumerTypes);
+        setToolState('pan');
+        setInfo('Obnoven rozpracovaný projekt z minula.');
+      })
+      .catch((err: unknown) => console.error('Autosave restore failed', err))
+      .finally(() => setRestoreDone(true));
+  }, [mergeTypes]);
   const [placingTypeId, setPlacingTypeId] = useState<Id | null>(null);
   const placingType =
     library.types.find((t) => t.id === placingTypeId) ?? library.types[0] ?? undefined;
@@ -443,7 +495,75 @@ export function App() {
     [],
   );
 
+  // Autosave (debounced) after the restore attempt, once there is a floor plan.
+  useEffect(() => {
+    if (!restoreDone || !state.floorPlan) return;
+    const timer = setTimeout(() => {
+      saveCurrentProject(serializeProject(state, library.types)).catch((err: unknown) => {
+        console.error('Autosave failed', err);
+        setNotice('Automatické uložení selhalo. Uložte projekt do souboru (Projekt → Uložit).');
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [state, library.types, restoreDone]);
+
+  // Printing: deselect, take a plan snapshot on the next frame, then open the print dialog.
+  useEffect(() => {
+    if (printRequest === 0) return;
+    const frame = requestAnimationFrame(() =>
+      setPrintJob({ id: printRequest, image: exportRef.current?.() ?? null }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [printRequest]);
+  useEffect(() => {
+    if (printJob) window.print();
+  }, [printJob]);
+
+  const requestPrint = () => {
+    selectNode(null);
+    setPrintRequest((n) => n + 1);
+  };
+
+  const saveProjectFile = () => {
+    downloadFile(
+      projectFileName(state),
+      JSON.stringify(serializeProject(state, library.types)),
+      'application/json',
+    );
+  };
+
+  const openProjectFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    let data: unknown;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      setError(PROJECT_PROBLEMS['not-a-project']);
+      return;
+    }
+    const parsed = parseProject(catalog, data);
+    if (!parsed.ok) {
+      setError(PROJECT_PROBLEMS[parsed.problem]);
+      return;
+    }
+    if (!confirmReplace()) return;
+    dispatch({ type: 'projectLoaded', state: parsed.state });
+    mergeTypes(parsed.consumerTypes);
+    setPdf(null);
+    selectNode(null);
+    setBranchDraft(null);
+    setToolState('pan');
+    setInfo(`Otevřen projekt ${file.name}.`);
+  };
+
   const { floorPlan, scale, calibration, cropRegions } = state;
+  const bom = useMemo(
+    () => buildBom(catalog, state.nodes, state.branches, scale),
+    [state.nodes, state.branches, scale],
+  );
   const analysis: NetworkAnalysis = useMemo(
     () => analyzeNetwork(catalog, state.nodes, state.branches, scale),
     [state.nodes, state.branches, scale],
@@ -478,8 +598,22 @@ export function App() {
           hidden
           onChange={(e) => void handleFile(e)}
         />
-        <button onClick={() => fileInputRef.current?.click()} disabled={loading}>
-          {loading ? 'Načítám…' : 'Nahrát půdorys'}
+        <input
+          ref={projectInputRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => void openProjectFile(e)}
+        />
+        <button
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setProjectMenu({ x: r.left, y: r.bottom + 4 });
+          }}
+          disabled={loading}
+          aria-haspopup="menu"
+        >
+          {loading ? 'Načítám…' : 'Projekt ▾'}
         </button>
         <div className="toolbar-group" role="group" aria-label="Nástroj">
           <button
@@ -541,6 +675,9 @@ export function App() {
             Stránka {floorPlan.page.number}/{floorPlan.page.count}
           </button>
         )}
+        <button onClick={() => setBomOpen(true)} disabled={state.branches.length === 0}>
+          Seznam kabelů
+        </button>
         <button onClick={() => setFitRequest((n) => n + 1)} disabled={!floorPlan}>
           Přizpůsobit
         </button>
@@ -565,6 +702,14 @@ export function App() {
               <div className="banner banner-info">
                 Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem (nebo
                 Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
+              </div>
+            )}
+            {info && (
+              <div className="banner banner-info banner-dismiss">
+                {info}
+                <button className="link" onClick={() => setInfo(null)} aria-label="Zavřít">
+                  ×
+                </button>
               </div>
             )}
             {notice && (
@@ -629,6 +774,18 @@ export function App() {
               if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
             }}
             nodeStatus={severities}
+            exportRef={exportRef}
+            empty={
+              <div className="welcome">
+                <p>Začněte nahráním půdorysu (obrázek nebo PDF), nebo otevřete uložený projekt.</p>
+                <div className="button-row">
+                  <button className="primary" onClick={() => fileInputRef.current?.click()}>
+                    Nahrát půdorys
+                  </button>
+                  <button onClick={() => projectInputRef.current?.click()}>Otevřít projekt</button>
+                </div>
+              </div>
+            }
             onNodeContextMenu={(nodeId, at) => {
               selectNode(nodeId);
               setContextMenu({ kind: 'node', id: nodeId, at });
@@ -688,6 +845,14 @@ export function App() {
                 onEdit={(type) => setEditingType({ type, mode: 'edit' })}
                 onDelete={deleteConsumerType}
                 onCreate={() => setEditingType({ type: newConsumerType(), mode: 'new' })}
+                onAddPredefined={() => {
+                  const added = library.addPredefined();
+                  setInfo(
+                    added > 0
+                      ? `Přidáno ${added} předdefinovaných typů.`
+                      : 'Všechny předdefinované typy už v knihovně jsou.',
+                  );
+                }}
               />
             }
           />
@@ -735,6 +900,62 @@ export function App() {
           onCancel={handlePageCancel}
         />
       )}
+
+      {projectMenu && (
+        <ContextMenu
+          at={projectMenu}
+          onClose={() => setProjectMenu(null)}
+          items={[
+            {
+              label: 'Nahrát půdorys (nový projekt)…',
+              onSelect: () => fileInputRef.current?.click(),
+            },
+            { label: 'Otevřít projekt…', onSelect: () => projectInputRef.current?.click() },
+            ...(floorPlan
+              ? [
+                  { label: 'Uložit projekt do souboru', onSelect: saveProjectFile },
+                  { label: 'Seznam kabelů…', onSelect: () => setBomOpen(true) },
+                  { label: 'Tisk / PDF…', onSelect: requestPrint },
+                ]
+              : []),
+          ]}
+        />
+      )}
+
+      {bomOpen && (
+        <BomDialog
+          catalog={catalog}
+          bom={bom}
+          unresolved={bom.unresolvedBranchIds.map((id) =>
+            issueSubject(
+              { severity: 'info', code: 'cable-too-long', branchId: id },
+              state.nodes,
+              state.branches,
+            ),
+          )}
+          onCsv={() =>
+            downloadFile(
+              projectFileName(state).replace('.fpp.json', '-kabely.csv'),
+              bomToCsv(catalog, bom),
+              'text/csv;charset=utf-8',
+            )
+          }
+          onPrint={() => {
+            setBomOpen(false);
+            requestPrint();
+          }}
+          onClose={() => setBomOpen(false)}
+        />
+      )}
+
+      <PrintReport
+        catalog={catalog}
+        state={state}
+        analysis={analysis}
+        bom={bom}
+        image={printJob?.image ?? null}
+        issueSubject={nameOfIssue}
+      />
 
       {contextMenu && (
         <ContextMenu

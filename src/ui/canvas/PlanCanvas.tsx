@@ -1,6 +1,6 @@
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from 'react-konva';
 import {
   boundingRect,
@@ -49,6 +49,10 @@ interface Props {
   onNodeContextMenu: (id: Id, client: Point) => void;
   /** Worst issue severity per node id. */
   nodeStatus: Map<Id, 'error' | 'warning' | 'info'>;
+  /** Shown when there is no floor plan yet. */
+  empty?: ReactNode;
+  /** Receives a function that renders the plan (crop or whole plan plus nodes) as PNG. */
+  exportRef?: { current: (() => string | null) | null };
   /** Incremented by the parent to request "fit to screen". */
   fitRequest: number;
   onZoomChange: (zoom: number) => void;
@@ -85,6 +89,8 @@ export function PlanCanvas({
   onMoveNode,
   onNodeContextMenu,
   nodeStatus,
+  exportRef,
+  empty,
   fitRequest,
   onZoomChange,
 }: Props) {
@@ -130,6 +136,40 @@ export function PlanCanvas({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Plan snapshot for printing: crop (or whole plan) extended to all nodes, at good resolution.
+  useEffect(() => {
+    if (!exportRef) return;
+    exportRef.current = () => {
+      const stage = stageRef.current;
+      if (!stage || !floorPlan) return null;
+      const margin = 60;
+      const parts: PlanRect[] = [
+        boundingRect(cropRegions) ?? {
+          x: 0,
+          y: 0,
+          width: floorPlan.width,
+          height: floorPlan.height,
+        },
+        ...nodes.map((n) => ({
+          x: n.position.x - margin,
+          y: n.position.y - margin,
+          width: 2 * margin,
+          height: 2 * margin,
+        })),
+      ];
+      const r = boundingRect(parts);
+      if (!r) return null;
+      const s = view.scale;
+      return stage.toDataURL({
+        x: view.x + r.x * s,
+        y: view.y + r.y * s,
+        width: r.width * s,
+        height: r.height * s,
+        pixelRatio: Math.min(4, 2400 / (r.width * s)),
+      });
+    };
+  });
 
   const planPointer = (): Point | null => stageRef.current?.getRelativePointerPosition() ?? null;
 
@@ -209,7 +249,9 @@ export function PlanCanvas({
       className={`plan-canvas tool-${tool}`}
       onMouseLeave={() => setPointer(null)}
     >
-      {!floorPlan && <div className="plan-canvas-empty">Nahrajte půdorys (obrázek nebo PDF).</div>}
+      {!floorPlan && (
+        <div className="plan-canvas-empty">{empty ?? 'Nahrajte půdorys (obrázek nebo PDF).'}</div>
+      )}
       {hasSize && (
         <Stage
           ref={stageRef}

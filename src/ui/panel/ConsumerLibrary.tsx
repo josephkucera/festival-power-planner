@@ -13,6 +13,7 @@ interface Props {
   onEdit: (type: ConsumerType) => void;
   onDelete: (type: ConsumerType) => void;
   onCreate: () => void;
+  onAddPredefined: () => void;
 }
 
 export function ConsumerLibrary({
@@ -24,6 +25,7 @@ export function ConsumerLibrary({
   onEdit,
   onDelete,
   onCreate,
+  onAddPredefined,
 }: Props) {
   return (
     <section>
@@ -69,7 +71,12 @@ export function ConsumerLibrary({
           );
         })}
       </ul>
-      <button onClick={onCreate}>+ Nový typ spotřebiče</button>
+      <div className="button-row">
+        <button onClick={onCreate}>+ Nový typ spotřebiče</button>
+        <button onClick={onAddPredefined} title="Přidá chybějící předdefinované typy">
+          Doplnit předdefinované
+        </button>
+      </div>
     </section>
   );
 }
