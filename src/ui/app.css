@@ -211,3 +211,56 @@ button.link {
   gap: 8px;
   margin-top: 16px;
 }
+
+.dialog-wide {
+  width: min(860px, 92vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.page-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+}
+
+.page-thumb.current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.page-thumb img {
+  max-width: 100%;
+  height: 140px;
+  object-fit: contain;
+  background: white;
+  border: 1px solid var(--border);
+}
+
+.page-thumb-loading {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 140px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.page-thumb-label {
+  font-size: 13px;
+}
+
+.plan-canvas.tool-crop {
+  cursor: crosshair;
+}

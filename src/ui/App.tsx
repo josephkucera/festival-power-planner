@@ -1,34 +1,57 @@
-import { useReducer, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type ChangeEvent } from 'react';
+import type { Rect } from '../domain/geometry';
 import type { Point } from '../domain/model';
 import { initialPlanState, planReducer } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
 import { PlanCanvas, type Tool } from './canvas/PlanCanvas';
-import { loadFloorPlan } from './floorPlan/loadFloorPlan';
+import {
+  assertSupported,
+  isPdf,
+  loadImageFloorPlan,
+  loadPdfPageFloorPlan,
+  openPdf,
+  type PdfSource,
+} from './floorPlan/loadFloorPlan';
+import { PagePickerDialog } from './PagePickerDialog';
 import { formatNumber } from './format';
 import './app.css';
 
 export function App() {
   const [state, dispatch] = useReducer(planReducer, initialPlanState);
-  const [tool, setTool] = useState<Tool>('pan');
+  const [tool, setToolState] = useState<Tool>('pan');
   const [pendingSegment, setPendingSegment] = useState<{ a: Point; b: Point } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [fitRequest, setFitRequest] = useState(0);
+  /** PDF of the current floor plan, kept open for switching pages. */
+  const [pdf, setPdf] = useState<PdfSource | null>(null);
+  /** PDF whose page the user is choosing (new upload or the current PDF). */
+  const [pagePicker, setPagePicker] = useState<PdfSource | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (state.scale && !window.confirm('Nový půdorys zruší nastavené měřítko. Pokračovat?')) {
-      return;
+  // Release the PDF document when it is replaced or the app unmounts.
+  useEffect(() => {
+    return () => void pdf?.destroy();
+  }, [pdf]);
+
+  const setTool = (next: Tool) => {
+    // Leaving the crop tool zooms to the selected regions.
+    if (tool === 'crop' && next !== 'crop' && state.cropRegions.length > 0) {
+      setFitRequest((n) => n + 1);
     }
+    setToolState(next);
+  };
+
+  const hasWork = state.scale !== null || state.cropRegions.length > 0;
+  const confirmReplace = () =>
+    !hasWork || window.confirm('Nový půdorys zruší nastavené měřítko a výřez. Pokračovat?');
+
+  const run = async (task: () => Promise<void>) => {
     setLoading(true);
     setError(null);
     try {
-      dispatch({ type: 'floorPlanLoaded', floorPlan: await loadFloorPlan(file) });
-      setTool('calibrate');
+      await task();
     } catch (err) {
       console.error(err);
       setError(
@@ -41,7 +64,60 @@ export function App() {
     }
   };
 
-  const { floorPlan, scale, calibration } = state;
+  const showPdfPage = (source: PdfSource, pageNumber: number) =>
+    run(async () => {
+      const floorPlan = await loadPdfPageFloorPlan(source, pageNumber);
+      dispatch({ type: 'floorPlanLoaded', floorPlan });
+      setPdf(source);
+      setToolState('calibrate');
+    });
+
+  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !confirmReplace()) return;
+    await run(async () => {
+      assertSupported(file);
+      if (!isPdf(file)) {
+        dispatch({ type: 'floorPlanLoaded', floorPlan: await loadImageFloorPlan(file) });
+        setPdf(null);
+        setToolState('calibrate');
+        return;
+      }
+      const source = await openPdf(file);
+      if (source.pageCount === 1) {
+        await showPdfPage(source, 1);
+      } else {
+        setPagePicker(source);
+      }
+    });
+  };
+
+  const handlePageSelect = (pageNumber: number) => {
+    const source = pagePicker;
+    setPagePicker(null);
+    if (!source) return;
+    const samePage = source === pdf && state.floorPlan?.page?.number === pageNumber;
+    if (samePage || (source === pdf && !confirmReplace())) return;
+    void showPdfPage(source, pageNumber);
+  };
+
+  const handlePageCancel = () => {
+    // A freshly opened PDF that was not used is released right away.
+    if (pagePicker && pagePicker !== pdf) void pagePicker.destroy();
+    setPagePicker(null);
+  };
+
+  const handleCropRegion = useCallback(
+    (region: Rect, add: boolean) => dispatch({ type: 'cropRegionAdded', region, replace: !add }),
+    [],
+  );
+  const handleCropRegionRemove = useCallback(
+    (index: number) => dispatch({ type: 'cropRegionRemoved', index }),
+    [],
+  );
+
+  const { floorPlan, scale, calibration, cropRegions } = state;
 
   return (
     <div className="app">
@@ -72,7 +148,22 @@ export function App() {
           >
             Kalibrovat měřítko
           </button>
+          <button
+            className={tool === 'crop' ? 'active' : ''}
+            onClick={() => setTool('crop')}
+            disabled={!floorPlan}
+          >
+            Výřez
+          </button>
         </div>
+        {cropRegions.length > 0 && (
+          <button onClick={() => dispatch({ type: 'cropCleared' })}>Zobrazit celý půdorys</button>
+        )}
+        {pdf && floorPlan?.page && floorPlan.page.count > 1 && (
+          <button onClick={() => setPagePicker(pdf)} disabled={loading}>
+            Stránka {floorPlan.page.number}/{floorPlan.page.count}
+          </button>
+        )}
         <button onClick={() => setFitRequest((n) => n + 1)} disabled={!floorPlan}>
           Přizpůsobit
         </button>
@@ -92,19 +183,33 @@ export function App() {
               rozkreslenou úsečku.
             </div>
           )}
+          {floorPlan && tool === 'crop' && (
+            <div className="banner banner-info">
+              Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, Alt + klik
+              oblast odebere. Zbytek půdorysu se skryje.
+            </div>
+          )}
         </div>
         <PlanCanvas
           floorPlan={floorPlan}
           calibration={calibration}
           tool={tool}
           onCalibrationSegment={(a, b) => setPendingSegment({ a, b })}
+          cropRegions={cropRegions}
+          onCropRegion={handleCropRegion}
+          onCropRegionRemove={handleCropRegionRemove}
           fitRequest={fitRequest}
           onZoomChange={setZoom}
         />
       </main>
 
       <footer className="statusbar">
-        <span>{floorPlan ? floorPlan.fileName : 'Žádný půdorys'}</span>
+        <span>
+          {floorPlan
+            ? floorPlan.fileName + (floorPlan.page ? `, strana ${floorPlan.page.number}` : '')
+            : 'Žádný půdorys'}
+        </span>
+        {cropRegions.length > 0 && <span>Výřez: {cropRegions.length} obl.</span>}
         <span>
           {scale
             ? `Měřítko: 1 m = ${formatNumber(1 / scale.metersPerPixel, 1)} px`
@@ -119,6 +224,15 @@ export function App() {
           Pouze pomůcka pro plánování. Nenahrazuje revizi ani posouzení odborníkem.
         </span>
       </footer>
+
+      {pagePicker && (
+        <PagePickerDialog
+          pdf={pagePicker}
+          {...(pagePicker === pdf && floorPlan?.page ? { currentPage: floorPlan.page.number } : {})}
+          onSelect={handlePageSelect}
+          onCancel={handlePageCancel}
+        />
+      )}
 
       {pendingSegment && (
         <CalibrationDialog

@@ -1,7 +1,13 @@
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useEffect, useRef, useState } from 'react';
-import { Circle, Image as KonvaImage, Layer, Line, Stage, Text } from 'react-konva';
+import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from 'react-konva';
+import {
+  boundingRect,
+  rectContains,
+  rectFromPoints,
+  type Rect as PlanRect,
+} from '../../domain/geometry';
 import type { Point } from '../../domain/model';
 import type { Calibration, FloorPlan } from '../../state/planState';
 import { formatNumber } from '../format';
@@ -9,7 +15,7 @@ import { fitView, zoomAt, type View } from '../viewport';
 import { useElementSize } from './useElementSize';
 import { useImage } from './useImage';
 
-export type Tool = 'pan' | 'calibrate';
+export type Tool = 'pan' | 'calibrate' | 'crop';
 
 interface Props {
   floorPlan: FloorPlan | null;
@@ -17,6 +23,11 @@ interface Props {
   tool: Tool;
   /** Called when the user has picked both calibration points. */
   onCalibrationSegment: (a: Point, b: Point) => void;
+  /** Visible regions of the plan; empty = whole plan. */
+  cropRegions: PlanRect[];
+  /** A region was dragged; `add` is true when Shift was held. */
+  onCropRegion: (region: PlanRect, add: boolean) => void;
+  onCropRegionRemove: (index: number) => void;
   /** Incremented by the parent to request "fit to screen". */
   fitRequest: number;
   onZoomChange: (zoom: number) => void;
@@ -24,12 +35,20 @@ interface Props {
 
 const WHEEL_ZOOM_STEP = 1.1;
 const CALIBRATION_COLOR = '#d9480f';
+const CROP_COLOR = '#1864ab';
+/** Drags shorter than this (screen px) are treated as clicks, not regions. */
+const MIN_CROP_DRAG = 4;
+/** Opacity of the plan outside the crop while the crop tool is active. */
+const OUTSIDE_CROP_OPACITY = 0.3;
 
 export function PlanCanvas({
   floorPlan,
   calibration,
   tool,
   onCalibrationSegment,
+  cropRegions,
+  onCropRegion,
+  onCropRegionRemove,
   fitRequest,
   onZoomChange,
 }: Props) {
@@ -40,6 +59,7 @@ export function PlanCanvas({
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [draftStart, setDraftStart] = useState<Point | null>(null);
   const [pointer, setPointer] = useState<Point | null>(null);
+  const [cropStart, setCropStart] = useState<Point | null>(null);
 
   // Report zoom to the parent (toolbar display).
   useEffect(() => onZoomChange(view.scale), [view.scale, onZoomChange]);
@@ -53,7 +73,7 @@ export function PlanCanvas({
   });
   if (floorPlan && hasSize && (fitted.plan !== floorPlan || fitted.request !== fitRequest)) {
     setFitted({ plan: floorPlan, request: fitRequest });
-    setView(fitView(floorPlan, size));
+    setView(fitView(boundingRect(cropRegions) ?? floorPlan, size));
   }
 
   // Leaving calibration mode discards an unfinished segment.
@@ -61,11 +81,15 @@ export function PlanCanvas({
   if (tool !== prevTool) {
     setPrevTool(tool);
     setDraftStart(null);
+    setCropStart(null);
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDraftStart(null);
+      if (e.key === 'Escape') {
+        setDraftStart(null);
+        setCropStart(null);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -92,6 +116,39 @@ export function PlanCanvas({
       setDraftStart(null);
     }
   };
+
+  const handleMouseDown = (e: KonvaEventObject<MouseEvent>) => {
+    if (tool !== 'crop' || e.evt.button !== 0 || !floorPlan) return;
+    const p = planPointer();
+    if (!p) return;
+    if (e.evt.altKey) {
+      // Alt+click removes the topmost region under the cursor.
+      const index = cropRegions.findLastIndex((r) => rectContains(r, p));
+      if (index >= 0) onCropRegionRemove(index);
+      return;
+    }
+    setCropStart(p);
+  };
+
+  // Finish a crop drag on mouseup anywhere, even outside the canvas.
+  useEffect(() => {
+    if (!cropStart) return;
+    const onUp = (e: MouseEvent) => {
+      const stage = stageRef.current;
+      setCropStart(null);
+      if (!stage) return;
+      stage.setPointersPositions(e);
+      const end = stage.getRelativePointerPosition();
+      if (!end) return;
+      const region = rectFromPoints(cropStart, end);
+      const scale = stage.scaleX();
+      if (region.width * scale >= MIN_CROP_DRAG && region.height * scale >= MIN_CROP_DRAG) {
+        onCropRegion(region, e.shiftKey);
+      }
+    };
+    window.addEventListener('mouseup', onUp);
+    return () => window.removeEventListener('mouseup', onUp);
+  }, [cropStart, onCropRegion]);
 
   const handleDragEnd = (e: KonvaEventObject<DragEvent>) => {
     if (e.target !== stageRef.current) return;
@@ -121,13 +178,40 @@ export function PlanCanvas({
           onDragEnd={handleDragEnd}
           onWheel={handleWheel}
           onClick={handleClick}
+          onMouseDown={handleMouseDown}
           onMouseMove={() => setPointer(planPointer())}
         >
           <Layer listening={false}>
             {image && floorPlan && (
-              <KonvaImage image={image} width={floorPlan.width} height={floorPlan.height} />
+              <PlanImage
+                image={image}
+                floorPlan={floorPlan}
+                cropRegions={cropRegions}
+                showOutside={tool === 'crop'}
+              />
             )}
           </Layer>
+          {tool === 'crop' && (
+            <Layer listening={false}>
+              {cropRegions.map((r, i) => (
+                <Rect
+                  key={i}
+                  {...r}
+                  stroke={CROP_COLOR}
+                  strokeWidth={2 * px}
+                  dash={[8 * px, 5 * px]}
+                />
+              ))}
+              {cropStart && pointer && (
+                <Rect
+                  {...rectFromPoints(cropStart, pointer)}
+                  stroke={CROP_COLOR}
+                  strokeWidth={2 * px}
+                  fill="rgba(24, 100, 171, 0.12)"
+                />
+              )}
+            </Layer>
+          )}
           <Layer listening={false}>
             {calibration && (
               <CalibrationMarker
@@ -147,6 +231,45 @@ export function PlanCanvas({
         </Stage>
       )}
     </div>
+  );
+}
+
+function PlanImage({
+  image,
+  floorPlan,
+  cropRegions,
+  showOutside,
+}: {
+  image: HTMLImageElement;
+  floorPlan: FloorPlan;
+  cropRegions: PlanRect[];
+  showOutside: boolean;
+}) {
+  const img = <KonvaImage image={image} width={floorPlan.width} height={floorPlan.height} />;
+  if (cropRegions.length === 0) {
+    return img;
+  }
+  return (
+    <>
+      {showOutside && (
+        <KonvaImage
+          image={image}
+          width={floorPlan.width}
+          height={floorPlan.height}
+          opacity={OUTSIDE_CROP_OPACITY}
+        />
+      )}
+      <Group
+        clipFunc={(ctx) => {
+          // Rectangles with the same winding form a union clip path.
+          for (const r of cropRegions) {
+            ctx.rect(r.x, r.y, r.width, r.height);
+          }
+        }}
+      >
+        {img}
+      </Group>
+    </>
   );
 }
 
