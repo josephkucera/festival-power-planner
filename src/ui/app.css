@@ -279,7 +279,8 @@ button.link {
   font-size: 13px;
 }
 
-.plan-canvas.tool-crop {
+.plan-canvas.tool-crop,
+.plan-canvas.tool-walls {
   cursor: crosshair;
 }
 
@@ -927,6 +928,24 @@ kbd {
   white-space: nowrap;
 }
 
+.view-settings {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.view-settings button {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+.view-settings label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
 .banner-actions {
   display: flex;
   align-items: center;
@@ -936,4 +955,28 @@ kbd {
 
 .banner-actions .button-row {
   flex-shrink: 0;
+}
+
+.walls-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.walls-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.walls-controls label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.walls-controls input[type='range'] {
+  width: 110px;
 }

@@ -49,6 +49,7 @@ import { BomDialog } from './BomDialog';
 import { CatalogDialog } from './CatalogDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { MOD_KEY } from './shortcuts';
+import { MARKER_SCALE, useViewSettings, type MarkerSize } from './viewSettings';
 import { PrintReport } from './PrintReport';
 import { initialPlanState, planHistoryReducer, type PlanAction } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
@@ -220,6 +221,7 @@ export function App() {
     [],
   );
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [viewSettings, setViewSettings] = useViewSettings();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>('pan');
   const [pendingSegment, setPendingSegment] = useState<{ a: Point; b: Point } | null>(null);
@@ -973,6 +975,8 @@ export function App() {
               if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
             }}
             nodeStatus={severities}
+            markerScale={MARKER_SCALE[viewSettings.markerSize]}
+            showLabels={viewSettings.labels}
             exportRef={exportRef}
             empty={
               <div className="welcome">
@@ -1085,6 +1089,30 @@ export function App() {
           <button className="link" onClick={() => dispatch({ type: 'calibrationCleared' })}>
             Zrušit kalibraci
           </button>
+        )}
+        {floorPlan && (
+          <span className="view-settings">
+            <span className="toolbar-group" role="group" aria-label="Velikost značek">
+              {(['S', 'M', 'L'] as MarkerSize[]).map((size) => (
+                <button
+                  key={size}
+                  className={viewSettings.markerSize === size ? 'active' : ''}
+                  onClick={() => setViewSettings((v) => ({ ...v, markerSize: size }))}
+                  title={`Velikost značek: ${{ S: 'malé', M: 'střední', L: 'velké' }[size]}`}
+                >
+                  {size}
+                </button>
+              ))}
+            </span>
+            <label>
+              <input
+                type="checkbox"
+                checked={viewSettings.labels}
+                onChange={(e) => setViewSettings((v) => ({ ...v, labels: e.target.checked }))}
+              />{' '}
+              Popisky
+            </label>
+          </span>
         )}
         <span className="disclaimer">
           Pouze pomůcka pro plánování. Nenahrazuje revizi ani posouzení odborníkem.
