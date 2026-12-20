@@ -87,7 +87,8 @@ function isFloorPlan(v: unknown): v is FloorPlan {
     isNum(v.width) &&
     isNum(v.height) &&
     isStr(v.fileName) &&
-    (v.sourceKind === 'image' || v.sourceKind === 'pdf')
+    (v.sourceKind === 'image' || v.sourceKind === 'pdf') &&
+    (v.pdfData === undefined || (isStr(v.pdfData) && v.pdfData.startsWith('data:application/pdf')))
   );
 }
 

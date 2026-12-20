@@ -25,6 +25,8 @@ export function loadImageElement(src: string): Promise<HTMLImageElement> {
 export interface PdfSource {
   fileName: string;
   pageCount: number;
+  /** The PDF file as a data URL (stored with the plan for sharp zoomed rendering). */
+  dataUrl: string;
   /** Render a 1-based page to a PNG data URL whose longer side is `maxSize` px. */
   renderPage(pageNumber: number, maxSize: number): Promise<string>;
   destroy(): Promise<void>;
@@ -35,11 +37,13 @@ export async function openPdf(file: File): Promise<PdfSource> {
   const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
+  const dataUrl = await readAsDataUrl(file);
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
   const pdf = await loadingTask.promise;
 
   return {
     fileName: file.name,
+    dataUrl,
     pageCount: pdf.numPages,
     async renderPage(pageNumber, maxSize) {
       const page = await pdf.getPage(pageNumber);
@@ -69,7 +73,7 @@ export function assertSupported(file: File): void {
 async function floorPlanFromSrc(
   src: string,
   fileName: string,
-  extra: Pick<FloorPlan, 'sourceKind'> & Partial<Pick<FloorPlan, 'page'>>,
+  extra: Pick<FloorPlan, 'sourceKind'> & Partial<Pick<FloorPlan, 'page' | 'pdfData'>>,
 ): Promise<FloorPlan> {
   const img = await loadImageElement(src);
   return { src, width: img.naturalWidth, height: img.naturalHeight, fileName, ...extra };
@@ -84,5 +88,6 @@ export async function loadPdfPageFloorPlan(pdf: PdfSource, pageNumber: number): 
   return floorPlanFromSrc(src, pdf.fileName, {
     sourceKind: 'pdf',
     page: { number: pageNumber, count: pdf.pageCount },
+    pdfData: pdf.dataUrl,
   });
 }

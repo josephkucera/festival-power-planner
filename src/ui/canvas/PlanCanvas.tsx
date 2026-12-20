@@ -17,6 +17,7 @@ import { isPlaceTool, type Tool } from '../tools';
 import { BranchShape, type BranchView } from './BranchShape';
 import { NodeShape } from './NodeShape';
 import { useImage } from './useImage';
+import { usePdfDetail, type PdfDetail } from './usePdfDetail';
 
 interface Props {
   floorPlan: FloorPlan | null;
@@ -32,6 +33,10 @@ interface Props {
   nodes: PlanNode[];
   /** Text under each node symbol. */
   nodeLabel: (node: PlanNode) => string;
+  /** Size of symbols, labels and cable lines relative to the default (1). */
+  markerScale: number;
+  /** Show labels of all elements (the selected one always shows its label). */
+  showLabels: boolean;
   selectedNodeId: Id | null;
   onSelectNode: (id: Id | null) => void;
   /** Click on empty plan with a placement or branch tool. */
@@ -76,6 +81,9 @@ export function PlanCanvas({
   onCropRegionRemove,
   nodes,
   nodeLabel,
+  markerScale,
+  showLabels,
+
   selectedNodeId,
   onSelectNode,
   onPlanClick,
@@ -99,6 +107,7 @@ export function PlanCanvas({
   const size = useElementSize(containerRef);
   const image = useImage(floorPlan?.src);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
+  const detail = usePdfDetail(floorPlan, view, size);
   const [draftStart, setDraftStart] = useState<Point | null>(null);
   const [pointer, setPointer] = useState<Point | null>(null);
   const [cropStart, setCropStart] = useState<Point | null>(null);
@@ -242,6 +251,8 @@ export function PlanCanvas({
 
   // Keep markers a constant size on screen regardless of zoom.
   const px = 1 / view.scale;
+  // Symbols, labels and cables use the user's marker size.
+  const markerPx = markerScale / view.scale;
 
   return (
     <div
@@ -276,6 +287,7 @@ export function PlanCanvas({
                 floorPlan={floorPlan}
                 cropRegions={cropRegions}
                 showOutside={tool === 'crop'}
+                detail={detail}
               />
             )}
           </Layer>
@@ -315,8 +327,8 @@ export function PlanCanvas({
             {branches.map((b) => (
               <BranchShape
                 key={b.id}
-                view={b}
-                px={px}
+                view={showLabels || b.id === selectedBranchId ? b : { ...b, label: '' }}
+                px={markerPx}
                 selected={b.id === selectedBranchId}
                 editable={tool === 'pan'}
                 onSelect={() => onSelectBranch(b.id)}
@@ -332,8 +344,8 @@ export function PlanCanvas({
                   ...(pointer ? [pointer] : []),
                 ].flatMap((q) => [q.x, q.y])}
                 stroke="#495057"
-                strokeWidth={2 * px}
-                dash={[6 * px, 4 * px]}
+                strokeWidth={2 * markerPx}
+                dash={[6 * markerPx, 4 * markerPx]}
                 listening={false}
               />
             )}
@@ -343,8 +355,8 @@ export function PlanCanvas({
               <NodeShape
                 key={node.id}
                 node={node}
-                px={px}
-                label={nodeLabel(node)}
+                px={markerPx}
+                label={showLabels || node.id === selectedNodeId ? nodeLabel(node) : ''}
                 selected={node.id === selectedNodeId}
                 draggable={tool === 'pan'}
                 onSelect={() => (tool === 'branch' ? onBranchNode(node.id) : onSelectNode(node.id))}
@@ -431,13 +443,29 @@ function PlanImage({
   floorPlan,
   cropRegions,
   showOutside,
+  detail,
 }: {
   image: HTMLImageElement;
   floorPlan: FloorPlan;
   cropRegions: PlanRect[];
   showOutside: boolean;
+  detail: PdfDetail | null;
 }) {
-  const img = <KonvaImage image={image} width={floorPlan.width} height={floorPlan.height} />;
+  const img = (
+    <>
+      <KonvaImage image={image} width={floorPlan.width} height={floorPlan.height} />
+      {detail && (
+        <KonvaImage
+          image={detail.canvas}
+          x={detail.region.x}
+          y={detail.region.y}
+          width={detail.region.width}
+          height={detail.region.height}
+          listening={false}
+        />
+      )}
+    </>
+  );
   if (cropRegions.length === 0) {
     return img;
   }

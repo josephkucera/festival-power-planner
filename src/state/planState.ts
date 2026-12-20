@@ -15,6 +15,11 @@ export interface FloorPlan {
   sourceKind: 'image' | 'pdf';
   /** 1-based page number and page count for PDF sources. */
   page?: { number: number; count: number };
+  /**
+   * The source PDF as a data URL, used to render sharp details when zoomed in beyond the
+   * raster resolution. Absent for images and projects saved before it was added.
+   */
+  pdfData?: string;
 }
 
 export interface Calibration {
