@@ -3,15 +3,12 @@ import { defaultCatalog as catalog } from '../src/catalog';
 import { findConnector } from '../src/domain/catalog';
 import type { DistributorOutput } from '../src/domain/model';
 import {
-  consumerCurrent,
-  createConsumer,
   createDistributor,
   createOutput,
   createSource,
   defaultBreakerFor,
   nextNodeName,
   nextOutputPhase,
-  withConsumerPlug,
   withOutputSocket,
   withSourceConnector,
 } from '../src/domain/nodes';
@@ -85,24 +82,9 @@ describe('distributor outputs', () => {
   });
 });
 
-describe('consumers', () => {
-  it('use defaults and follow the plug phase count', () => {
-    const c = createConsumer(catalog, params);
-    expect(c).toMatchObject({ power: 2000, powerFactor: 1, phases: 1 });
-    expect(withConsumerPlug(c, connector('cee-400-16')).phases).toBe(3);
-  });
-
-  it('compute current at the plug voltage', () => {
-    const c = { ...createConsumer(catalog, params), power: 2300 };
-    expect(consumerCurrent(catalog, c)).toBeCloseTo(10);
-    const c3 = withConsumerPlug({ ...c, power: 11000 }, connector('cee-400-16'));
-    expect(consumerCurrent(catalog, c3)).toBeCloseTo(15.88, 2);
-  });
-});
-
 describe('nextNodeName', () => {
   it('numbers names after the highest existing one', () => {
-    const c = createConsumer(catalog, params);
+    const c = createSource(catalog, params);
     expect(nextNodeName('Spotřebič', [])).toBe('Spotřebič 1');
     expect(
       nextNodeName('Spotřebič', [

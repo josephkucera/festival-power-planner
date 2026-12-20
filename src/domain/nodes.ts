@@ -120,26 +120,6 @@ export function createDistributor(
   };
 }
 
-/** Consumer whose phase count follows its plug. */
-export function withConsumerPlug(consumer: Consumer, plug: ConnectorSpec): Consumer {
-  return { ...consumer, plugConnectorId: plug.id, phases: plug.phases };
-}
-
-export function createConsumer(catalog: Catalog, params: NewNodeParams): Consumer {
-  const plug = findConnector(catalog, catalog.defaults.consumerPlugConnectorId);
-  return withConsumerPlug(
-    {
-      kind: 'consumer',
-      ...params,
-      power: catalog.defaults.consumerPower,
-      powerFactor: catalog.defaults.consumerPowerFactor,
-      phases: plug.phases,
-      plugConnectorId: plug.id,
-    },
-    plug,
-  );
-}
-
 /** Current drawn by a consumer at its plug voltage, in A (per phase for 3-phase). */
 export function consumerCurrent(catalog: Catalog, consumer: Consumer): number {
   const plug = findConnector(catalog, consumer.plugConnectorId);
