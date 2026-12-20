@@ -99,3 +99,34 @@ export function parseConsumerTypes(catalog: Catalog, data: unknown): ConsumerTyp
     }))
     .filter((t) => validateConsumerType(catalog, t).length === 0);
 }
+
+/**
+ * Name for a type derived from `baseName` by editing a single instance:
+ * "Kávovar (upraveno)", then "Kávovar (upraveno 2)", … avoiding names already in use.
+ */
+export function derivedTypeName(baseName: string, existing: readonly ConsumerType[]): string {
+  const root = baseName.replace(/ \(upraveno(?: \d+)?\)$/, '');
+  const names = new Set(existing.map((t) => t.name));
+  let candidate = `${root} (upraveno)`;
+  for (let n = 2; names.has(candidate); n++) {
+    candidate = `${root} (upraveno ${n})`;
+  }
+  return candidate;
+}
+
+/** Starting values for a new type derived from a placed consumer. */
+export function typeDraftFromConsumer(
+  consumer: Consumer,
+  id: Id,
+  existing: readonly ConsumerType[],
+): ConsumerType {
+  const base = existing.find((t) => t.id === consumer.typeId);
+  return {
+    id,
+    name: derivedTypeName(base?.name ?? consumer.name, existing),
+    icon: consumer.icon,
+    plugConnectorId: consumer.plugConnectorId,
+    power: consumer.power,
+    powerFactor: consumer.powerFactor,
+  };
+}

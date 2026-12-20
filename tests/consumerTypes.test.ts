@@ -4,8 +4,10 @@ import {
   applyConsumerType,
   countTypeUsage,
   createConsumerFromType,
+  derivedTypeName,
   parseConsumerTypes,
   syncConsumersWithType,
+  typeDraftFromConsumer,
   validateConsumerType,
 } from '../src/domain/consumerTypes';
 import type { ConsumerType, PlanNode } from '../src/domain/model';
@@ -111,5 +113,35 @@ describe('parseConsumerTypes', () => {
       'text',
     ]);
     expect(parsed).toEqual([kettle]);
+  });
+});
+
+describe('deriving a type from one instance', () => {
+  it('names the derived type uniquely', () => {
+    expect(derivedTypeName('Konvice', [kettle])).toBe('Konvice (upraveno)');
+    const existing = [kettle, { ...kettle, id: 'a', name: 'Konvice (upraveno)' }];
+    expect(derivedTypeName('Konvice', existing)).toBe('Konvice (upraveno 2)');
+    // Deriving again from a derived type does not stack suffixes.
+    expect(derivedTypeName('Konvice (upraveno)', existing)).toBe('Konvice (upraveno 2)');
+  });
+
+  it('prefills the draft from the instance and the base type name', () => {
+    const c = createConsumerFromType(catalog, kettle, params('c1', 'Konvice 3'));
+    expect(typeDraftFromConsumer(c, 'new', [kettle])).toEqual({
+      ...kettle,
+      id: 'new',
+      name: 'Konvice (upraveno)',
+    });
+  });
+
+  it('re-links only the edited instance', () => {
+    const a = createConsumerFromType(catalog, kettle, params('a', 'A'));
+    const b = createConsumerFromType(catalog, kettle, params('b', 'B'));
+    const derived = { ...typeDraftFromConsumer(a, 't9', [kettle]), power: 1200 };
+    const nodes: PlanNode[] = [applyConsumerType(catalog, a, derived), b];
+    expect(nodes.map((n) => (n.kind === 'consumer' ? [n.typeId, n.power] : null))).toEqual([
+      ['t9', 1200],
+      ['t1', 2300],
+    ]);
   });
 });
