@@ -8,14 +8,14 @@ import {
   rectFromPoints,
   type Rect as PlanRect,
 } from '../../domain/geometry';
-import type { Point } from '../../domain/model';
+import type { Id, PlanNode, Point } from '../../domain/model';
 import type { Calibration, FloorPlan } from '../../state/planState';
 import { formatNumber } from '../format';
 import { fitView, zoomAt, type View } from '../viewport';
 import { useElementSize } from './useElementSize';
+import { isPlaceTool, type Tool } from '../tools';
+import { NodeShape } from './NodeShape';
 import { useImage } from './useImage';
-
-export type Tool = 'pan' | 'calibrate' | 'crop';
 
 interface Props {
   floorPlan: FloorPlan | null;
@@ -28,6 +28,15 @@ interface Props {
   /** A region was dragged; `add` is true when Shift was held. */
   onCropRegion: (region: PlanRect, add: boolean) => void;
   onCropRegionRemove: (index: number) => void;
+  nodes: PlanNode[];
+  /** Text under each node symbol. */
+  nodeLabel: (node: PlanNode) => string;
+  selectedNodeId: Id | null;
+  onSelectNode: (id: Id | null) => void;
+  /** Click on the plan with a placement tool. */
+  onPlace: (position: Point) => void;
+  onMoveNode: (id: Id, position: Point) => void;
+  onNodeContextMenu: (id: Id, client: Point) => void;
   /** Incremented by the parent to request "fit to screen". */
   fitRequest: number;
   onZoomChange: (zoom: number) => void;
@@ -49,6 +58,13 @@ export function PlanCanvas({
   cropRegions,
   onCropRegion,
   onCropRegionRemove,
+  nodes,
+  nodeLabel,
+  selectedNodeId,
+  onSelectNode,
+  onPlace,
+  onMoveNode,
+  onNodeContextMenu,
   fitRequest,
   onZoomChange,
 }: Props) {
@@ -106,9 +122,18 @@ export function PlanCanvas({
   };
 
   const handleClick = (e: KonvaEventObject<MouseEvent>) => {
-    if (tool !== 'calibrate' || e.evt.button !== 0 || !floorPlan) return;
+    if (e.evt.button !== 0 || !floorPlan) return;
     const p = planPointer();
     if (!p) return;
+    if (isPlaceTool(tool)) {
+      onPlace(p);
+      return;
+    }
+    if (tool === 'pan') {
+      onSelectNode(null);
+      return;
+    }
+    if (tool !== 'calibrate') return;
     if (!draftStart) {
       setDraftStart(p);
     } else if (p.x !== draftStart.x || p.y !== draftStart.y) {
@@ -179,6 +204,7 @@ export function PlanCanvas({
           onWheel={handleWheel}
           onClick={handleClick}
           onMouseDown={handleMouseDown}
+          onContextMenu={(e) => e.evt.preventDefault()}
           onMouseMove={() => setPointer(planPointer())}
         >
           <Layer listening={false}>
@@ -223,6 +249,21 @@ export function PlanCanvas({
               )}
             </Layer>
           )}
+          <Layer listening={tool !== 'crop' && tool !== 'calibrate'}>
+            {nodes.map((node) => (
+              <NodeShape
+                key={node.id}
+                node={node}
+                px={px}
+                label={nodeLabel(node)}
+                selected={node.id === selectedNodeId}
+                draggable={tool === 'pan'}
+                onSelect={() => onSelectNode(node.id)}
+                onMove={(position) => onMoveNode(node.id, position)}
+                onContextMenu={(client) => onNodeContextMenu(node.id, client)}
+              />
+            ))}
+          </Layer>
           <Layer listening={false}>
             {calibration && (
               <CalibrationMarker

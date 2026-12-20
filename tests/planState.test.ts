@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { defaultCatalog } from '../src/catalog';
 import { initialPlanState, planReducer, type FloorPlan } from '../src/state/planState';
 
 const plan: FloorPlan = {
@@ -24,7 +25,13 @@ describe('planReducer', () => {
       calibration: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, realLength: 5 },
     });
     const state = planReducer(calibrated, { type: 'floorPlanLoaded', floorPlan: plan });
-    expect(state).toEqual({ floorPlan: plan, calibration: null, scale: null, cropRegions: [] });
+    expect(state).toEqual({
+      floorPlan: plan,
+      calibration: null,
+      scale: null,
+      cropRegions: [],
+      nodes: [],
+    });
   });
 
   it('clears the calibration', () => {
@@ -83,5 +90,63 @@ describe('crop regions', () => {
     expect(
       planReducer(cropped, { type: 'floorPlanLoaded', floorPlan: { ...plan } }).cropRegions,
     ).toEqual([]);
+  });
+});
+
+describe('nodes', () => {
+  const consumer = {
+    kind: 'consumer' as const,
+    id: 'c1',
+    name: 'Kávovar',
+    typeId: 't1',
+    icon: '☕',
+    power: 3000,
+    powerFactor: 1,
+    phases: 1 as const,
+    plugConnectorId: 'schuko-230-16',
+    position: { x: 1, y: 2 },
+  };
+
+  it('adds, updates and removes nodes', () => {
+    let state = planReducer(initialPlanState, { type: 'nodeAdded', node: consumer });
+    state = planReducer(state, {
+      type: 'nodeUpdated',
+      node: { ...consumer, position: { x: 50, y: 60 } },
+    });
+    expect(state.nodes).toEqual([{ ...consumer, position: { x: 50, y: 60 } }]);
+    state = planReducer(state, { type: 'nodeRemoved', id: 'c1' });
+    expect(state.nodes).toEqual([]);
+  });
+
+  it('starts a new project when a floor plan is loaded', () => {
+    let state = planReducer(initialPlanState, { type: 'floorPlanLoaded', floorPlan: plan });
+    state = planReducer(state, { type: 'nodeAdded', node: consumer });
+    state = planReducer(state, {
+      type: 'cropRegionAdded',
+      region: { x: 0, y: 0, width: 10, height: 10 },
+      replace: true,
+    });
+    const next = { ...plan, fileName: 'jiny.pdf' };
+    expect(planReducer(state, { type: 'floorPlanLoaded', floorPlan: next })).toEqual({
+      ...initialPlanState,
+      floorPlan: next,
+    });
+  });
+
+  it('updates instances when their type changes', () => {
+    const state = planReducer(initialPlanState, { type: 'nodeAdded', node: consumer });
+    const updated = planReducer(state, {
+      type: 'consumerTypeUpdated',
+      catalog: defaultCatalog,
+      consumerType: {
+        id: 't1',
+        name: 'Kávovar',
+        icon: '🔥',
+        plugConnectorId: 'cee-400-16',
+        power: 6000,
+        powerFactor: 1,
+      },
+    });
+    expect(updated.nodes[0]).toMatchObject({ icon: '🔥', power: 6000, phases: 3, name: 'Kávovar' });
   });
 });

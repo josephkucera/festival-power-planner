@@ -1,0 +1,13 @@
+{
+  "sourceConnectorId": "cee-400-63",
+  "distributorInputConnectorId": "cee-400-32",
+  "distributorOutputConnectorIds": [
+    "cee-400-16",
+    "schuko-230-16",
+    "schuko-230-16",
+    "schuko-230-16"
+  ],
+  "consumerPlugConnectorId": "schuko-230-16",
+  "consumerPower": 2000,
+  "consumerPowerFactor": 1
+}

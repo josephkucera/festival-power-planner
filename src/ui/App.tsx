@@ -1,9 +1,25 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type ChangeEvent } from 'react';
 import type { Rect } from '../domain/geometry';
-import type { Point } from '../domain/model';
+import { defaultCatalog } from '../catalog';
+import {
+  applyConsumerType,
+  countTypeUsage,
+  createConsumerFromType,
+  typeDraftFromConsumer,
+} from '../domain/consumerTypes';
+import type { Consumer, ConsumerType, Id, PlanNode, Point } from '../domain/model';
+import { createDistributor, createSource, nextNodeName } from '../domain/nodes';
+import { useConsumerLibrary } from '../state/consumerLibrary';
 import { initialPlanState, planReducer } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
-import { PlanCanvas, type Tool } from './canvas/PlanCanvas';
+import { DEFAULT_CONSUMER_ICON } from './consumerIcons';
+import { ConsumerTypeDialog } from './ConsumerTypeDialog';
+import { ContextMenu, type MenuItem } from './ContextMenu';
+import { ConsumerLibrary } from './panel/ConsumerLibrary';
+import { PlanCanvas } from './canvas/PlanCanvas';
+import { NODE_COLORS, NODE_KIND_LABELS } from './nodeStyle';
+import { PropertiesPanel } from './panel/PropertiesPanel';
+import { isPlaceTool, type PlaceTool, type Tool } from './tools';
 import {
   assertSupported,
   isPdf,
@@ -15,6 +31,56 @@ import {
 import { PagePickerDialog } from './PagePickerDialog';
 import { formatNumber } from './format';
 import './app.css';
+
+const catalog = defaultCatalog;
+const newId = () => crypto.randomUUID();
+
+const PLACE_TOOLS: { tool: PlaceTool; kind: PlanNode['kind'] }[] = [
+  { tool: 'place-source', kind: 'source' },
+  { tool: 'place-distributor', kind: 'distributor' },
+  { tool: 'place-consumer', kind: 'consumer' },
+];
+
+function createNode(
+  kind: PlanNode['kind'],
+  position: Point,
+  nodes: PlanNode[],
+  consumerType: ConsumerType | undefined,
+): PlanNode | null {
+  const params = (prefix: string) => ({
+    id: newId(),
+    position,
+    name: nextNodeName(prefix, nodes),
+  });
+  switch (kind) {
+    case 'source':
+      return createSource(catalog, params(NODE_KIND_LABELS.source));
+    case 'distributor':
+      return createDistributor(catalog, params(NODE_KIND_LABELS.distributor), newId);
+    case 'consumer':
+      return consumerType
+        ? createConsumerFromType(catalog, consumerType, params(consumerType.name))
+        : null;
+  }
+}
+
+function newConsumerType(): ConsumerType {
+  return {
+    id: newId(),
+    name: '',
+    icon: DEFAULT_CONSUMER_ICON,
+    plugConnectorId: catalog.defaults.consumerPlugConnectorId,
+    power: catalog.defaults.consumerPower,
+    powerFactor: catalog.defaults.consumerPowerFactor,
+  };
+}
+
+function nodeLabel(node: PlanNode): string {
+  if (node.kind === 'consumer') {
+    return `${node.name}\n${formatNumber(node.power / 1000, 2)} kW`;
+  }
+  return node.name;
+}
 
 export function App() {
   const [state, dispatch] = useReducer(planReducer, initialPlanState);
@@ -29,6 +95,72 @@ export function App() {
   /** PDF whose page the user is choosing (new upload or the current PDF). */
   const [pagePicker, setPagePicker] = useState<PdfSource | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<Id | null>(null);
+  const selectedNode = state.nodes.find((n) => n.id === selectedNodeId) ?? null;
+  const library = useConsumerLibrary(catalog);
+  const [placingTypeId, setPlacingTypeId] = useState<Id | null>(null);
+  const placingType =
+    library.types.find((t) => t.id === placingTypeId) ?? library.types[0] ?? undefined;
+  /** Open type dialog; in derive mode `consumer` is the instance being edited. */
+  const [editingType, setEditingType] = useState<{
+    type: ConsumerType;
+    mode: 'new' | 'edit' | 'derive';
+    consumer?: Consumer;
+  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ nodeId: Id; at: Point } | null>(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+
+  const deriveTypeFor = (consumer: Consumer) =>
+    setEditingType({
+      type: typeDraftFromConsumer(consumer, newId(), library.types),
+      mode: 'derive',
+      consumer,
+    });
+
+  const saveConsumerType = (type: ConsumerType) => {
+    if (!editingType) return;
+    const { mode, consumer } = editingType;
+    library.saveType(type);
+    setEditingType(null);
+    if (mode === 'derive' && consumer) {
+      // Only the edited instance switches to the new type.
+      dispatch({ type: 'nodeUpdated', node: applyConsumerType(catalog, consumer, type) });
+      return;
+    }
+    dispatch({ type: 'consumerTypeUpdated', consumerType: type, catalog });
+    if (mode === 'new') {
+      // A freshly created type is ready to be placed.
+      setPlacingTypeId(type.id);
+      if (state.floorPlan) setToolState('place-consumer');
+    }
+  };
+
+  const deleteConsumerType = (type: ConsumerType) => {
+    if (!window.confirm(`Smazat typ „${type.name}“ z knihovny?`)) return;
+    library.deleteType(type.id);
+    if (placingTypeId === type.id) setPlacingTypeId(null);
+  };
+
+  const deleteNode = useCallback((id: Id) => {
+    dispatch({ type: 'nodeRemoved', id });
+    setSelectedNodeId(null);
+  }, []);
+
+  // Delete / Backspace removes the selected node; Escape ends a placement tool.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, select, textarea, .dialog')) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
+        e.preventDefault();
+        deleteNode(selectedNodeId);
+      } else if (e.key === 'Escape' && isPlaceTool(tool)) {
+        setToolState('pan');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedNodeId, tool, deleteNode]);
 
   // Release the PDF document when it is replaced or the app unmounts.
   useEffect(() => {
@@ -43,9 +175,30 @@ export function App() {
     setToolState(next);
   };
 
-  const hasWork = state.scale !== null || state.cropRegions.length > 0;
+  const contextMenuItems = (nodeId: Id): MenuItem[] => {
+    const node = state.nodes.find((n) => n.id === nodeId);
+    if (!node) return [];
+    const items: MenuItem[] = [];
+    if (node.kind === 'consumer') {
+      items.push({ label: 'Upravit tento kus (příkon…)', onSelect: () => deriveTypeFor(node) });
+      const type = library.types.find((t) => t.id === node.typeId);
+      if (type) {
+        items.push({
+          label: `Upravit typ „${type.name}“`,
+          onSelect: () => setEditingType({ type, mode: 'edit' }),
+        });
+      }
+    }
+    items.push({ label: 'Smazat', danger: true, onSelect: () => deleteNode(node.id) });
+    return items;
+  };
+
+  const hasWork = state.nodes.length > 0 || state.scale !== null || state.cropRegions.length > 0;
   const confirmReplace = () =>
-    !hasWork || window.confirm('Nový půdorys zruší nastavené měřítko a výřez. Pokračovat?');
+    !hasWork ||
+    window.confirm(
+      'Nový půdorys založí nový projekt. Rozmístěné prvky, měřítko a výřez se zahodí. Pokračovat?',
+    );
 
   const run = async (task: () => Promise<void>) => {
     setLoading(true);
@@ -68,6 +221,7 @@ export function App() {
     run(async () => {
       const floorPlan = await loadPdfPageFloorPlan(source, pageNumber);
       dispatch({ type: 'floorPlanLoaded', floorPlan });
+      setSelectedNodeId(null);
       setPdf(source);
       setToolState('calibrate');
     });
@@ -80,6 +234,7 @@ export function App() {
       assertSupported(file);
       if (!isPdf(file)) {
         dispatch({ type: 'floorPlanLoaded', floorPlan: await loadImageFloorPlan(file) });
+        setSelectedNodeId(null);
         setPdf(null);
         setToolState('calibrate');
         return;
@@ -156,6 +311,27 @@ export function App() {
             Výřez
           </button>
         </div>
+        <span className="toolbar-separator" />
+        <div className="toolbar-group" role="group" aria-label="Umístit prvek">
+          {PLACE_TOOLS.map(({ tool: t, kind }) => (
+            <button
+              key={t}
+              className={tool === t ? 'active' : ''}
+              onClick={() => setTool(t)}
+              disabled={!floorPlan || (kind === 'consumer' && !placingType)}
+              title={`Umístit: ${NODE_KIND_LABELS[kind]}`}
+            >
+              <span
+                className="tool-symbol"
+                style={{
+                  background: NODE_COLORS[kind],
+                  borderRadius: kind === 'consumer' ? '50%' : 2,
+                }}
+              />
+              {NODE_KIND_LABELS[kind]}
+            </button>
+          ))}
+        </div>
         {cropRegions.length > 0 && (
           <button onClick={() => dispatch({ type: 'cropCleared' })}>Zobrazit celý půdorys</button>
         )}
@@ -171,35 +347,92 @@ export function App() {
       </header>
 
       <main className="workspace">
-        <div className="banners">
-          {error && (
-            <div className="banner banner-error" role="alert">
-              {error}
-            </div>
-          )}
-          {floorPlan && tool === 'calibrate' && (
-            <div className="banner banner-info">
-              Klikněte na začátek a konec úsečky o známé délce (např. kóty v půdorysu). Esc zruší
-              rozkreslenou úsečku.
-            </div>
-          )}
-          {floorPlan && tool === 'crop' && (
-            <div className="banner banner-info">
-              Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem (nebo
-              Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
-            </div>
-          )}
+        <div className="canvas-area">
+          <div className="banners">
+            {error && (
+              <div className="banner banner-error" role="alert">
+                {error}
+              </div>
+            )}
+            {floorPlan && tool === 'calibrate' && (
+              <div className="banner banner-info">
+                Klikněte na začátek a konec úsečky o známé délce (např. kóty v půdorysu). Esc zruší
+                rozkreslenou úsečku.
+              </div>
+            )}
+            {floorPlan && tool === 'crop' && (
+              <div className="banner banner-info">
+                Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem (nebo
+                Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
+              </div>
+            )}
+            {floorPlan && isPlaceTool(tool) && (
+              <div className="banner banner-info">
+                {tool === 'place-consumer' && placingType
+                  ? `Umísťujete: ${placingType.icon} ${placingType.name}. Typ změníte v knihovně vpravo. `
+                  : ''}
+                Klikněte do půdorysu pro umístění prvku. Esc ukončí umísťování.
+              </div>
+            )}
+          </div>
+          <PlanCanvas
+            floorPlan={floorPlan}
+            calibration={calibration}
+            tool={tool}
+            onCalibrationSegment={(a, b) => setPendingSegment({ a, b })}
+            cropRegions={cropRegions}
+            onCropRegion={handleCropRegion}
+            onCropRegionRemove={handleCropRegionRemove}
+            nodes={state.nodes}
+            nodeLabel={nodeLabel}
+            selectedNodeId={selectedNodeId}
+            onSelectNode={setSelectedNodeId}
+            onPlace={(position) => {
+              const kind = PLACE_TOOLS.find((p) => p.tool === tool)?.kind;
+              if (!kind) return;
+              const node = createNode(kind, position, state.nodes, placingType);
+              if (!node) return;
+              dispatch({ type: 'nodeAdded', node });
+              setSelectedNodeId(node.id);
+            }}
+            onMoveNode={(id, position) => {
+              const node = state.nodes.find((n) => n.id === id);
+              if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
+            }}
+            onNodeContextMenu={(nodeId, at) => {
+              setSelectedNodeId(nodeId);
+              setContextMenu({ nodeId, at });
+            }}
+            fitRequest={fitRequest}
+            onZoomChange={setZoom}
+          />
         </div>
-        <PlanCanvas
-          floorPlan={floorPlan}
-          calibration={calibration}
-          tool={tool}
-          onCalibrationSegment={(a, b) => setPendingSegment({ a, b })}
-          cropRegions={cropRegions}
-          onCropRegion={handleCropRegion}
-          onCropRegionRemove={handleCropRegionRemove}
-          fitRequest={fitRequest}
-          onZoomChange={setZoom}
+        {/* Always rendered so the canvas width does not change when a plan loads. */}
+        <PropertiesPanel
+          catalog={catalog}
+          node={selectedNode}
+          nodes={state.nodes}
+          onChange={(node) => dispatch({ type: 'nodeUpdated', node })}
+          onDelete={(node) => deleteNode(node.id)}
+          newId={newId}
+          consumerTypes={library.types}
+          onEditType={(type) => setEditingType({ type, mode: 'edit' })}
+          onDeriveType={deriveTypeFor}
+          library={
+            <ConsumerLibrary
+              catalog={catalog}
+              types={library.types}
+              placingTypeId={tool === 'place-consumer' ? (placingType?.id ?? null) : null}
+              usage={(id) => countTypeUsage(state.nodes, id)}
+              onPlace={(type) => {
+                setPlacingTypeId(type.id);
+                if (floorPlan) setTool('place-consumer');
+              }}
+              onEdit={(type) => setEditingType({ type, mode: 'edit' })}
+              onDelete={deleteConsumerType}
+              onCreate={() => setEditingType({ type: newConsumerType(), mode: 'new' })}
+            />
+          }
         />
       </main>
 
@@ -231,6 +464,32 @@ export function App() {
           {...(pagePicker === pdf && floorPlan?.page ? { currentPage: floorPlan.page.number } : {})}
           onSelect={handlePageSelect}
           onCancel={handlePageCancel}
+        />
+      )}
+
+      {contextMenu && (
+        <ContextMenu
+          at={contextMenu.at}
+          items={contextMenuItems(contextMenu.nodeId)}
+          onClose={closeContextMenu}
+        />
+      )}
+
+      {editingType && (
+        <ConsumerTypeDialog
+          catalog={catalog}
+          initial={editingType.type}
+          mode={editingType.mode}
+          {...(editingType.consumer
+            ? {
+                baseTypeName:
+                  library.types.find((t) => t.id === editingType.consumer?.typeId)?.name ??
+                  editingType.consumer.name,
+              }
+            : {})}
+          usage={countTypeUsage(state.nodes, editingType.type.id)}
+          onSave={saveConsumerType}
+          onCancel={() => setEditingType(null)}
         />
       )}
 

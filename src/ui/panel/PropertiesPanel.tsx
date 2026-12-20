@@ -1,0 +1,392 @@
+import { useId, type ReactNode } from 'react';
+import type { Catalog, ConnectorSpec } from '../../domain/catalog';
+import { findConnector } from '../../domain/catalog';
+import { applyConsumerType } from '../../domain/consumerTypes';
+import type {
+  Consumer,
+  ConsumerType,
+  Distributor,
+  DistributorOutput,
+  PlanNode,
+  Source,
+} from '../../domain/model';
+import {
+  consumerCurrent,
+  createOutput,
+  PHASES,
+  withOutputSocket,
+  withSourceConnector,
+} from '../../domain/nodes';
+import { formatNumber } from '../format';
+import { NODE_KIND_LABELS } from '../nodeStyle';
+import { NumberField } from './NumberField';
+
+interface Props {
+  catalog: Catalog;
+  node: PlanNode | null;
+  nodes: PlanNode[];
+  onChange: (node: PlanNode) => void;
+  onDelete: (node: PlanNode) => void;
+  newId: () => string;
+  consumerTypes: ConsumerType[];
+  onEditType: (type: ConsumerType) => void;
+  /** Edit only this consumer (creates a new type). */
+  onDeriveType: (consumer: Consumer) => void;
+  /** Library section shown when nothing is selected. */
+  library: ReactNode;
+}
+
+export function PropertiesPanel({
+  catalog,
+  node,
+  nodes,
+  onChange,
+  onDelete,
+  newId,
+  consumerTypes,
+  onEditType,
+  onDeriveType,
+  library,
+}: Props) {
+  if (!node) {
+    const count = (kind: PlanNode['kind']) => nodes.filter((n) => n.kind === kind).length;
+    return (
+      <aside className="panel">
+        <h2>Prvky</h2>
+        <p className="muted">
+          Přípojky: {count('source')} · Rozvaděče: {count('distributor')} · Spotřebiče:{' '}
+          {count('consumer')}
+        </p>
+        <p className="muted small">Prvek vyberete kliknutím a přesunete tažením v režimu Posun.</p>
+        {library}
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="panel" key={node.id}>
+      <h2>{NODE_KIND_LABELS[node.kind]}</h2>
+      <TextField label="Název" value={node.name} onCommit={(name) => onChange({ ...node, name })} />
+      {node.kind === 'source' && <SourceForm catalog={catalog} node={node} onChange={onChange} />}
+      {node.kind === 'distributor' && (
+        <DistributorForm catalog={catalog} node={node} onChange={onChange} newId={newId} />
+      )}
+      {node.kind === 'consumer' && (
+        <ConsumerForm
+          catalog={catalog}
+          node={node}
+          onChange={onChange}
+          types={consumerTypes}
+          usage={nodes.filter((n) => n.kind === 'consumer' && n.typeId === node.typeId).length}
+          onEditType={onEditType}
+          onDeriveType={onDeriveType}
+        />
+      )}
+      <div className="panel-actions">
+        <button className="danger" onClick={() => onDelete(node)}>
+          Smazat prvek
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+function SourceForm({
+  catalog,
+  node,
+  onChange,
+}: {
+  catalog: Catalog;
+  node: Source;
+  onChange: (n: Source) => void;
+}) {
+  return (
+    <>
+      <ConnectorSelect
+        label="Konektor (zásuvka přípojky)"
+        connectors={catalog.connectors}
+        value={node.connectorId}
+        onChange={(c) => onChange(withSourceConnector(node, c))}
+      />
+      <NumberField
+        label="Max. proud (jistič přípojky)"
+        unit="A"
+        value={node.maxCurrent}
+        onCommit={(maxCurrent) => onChange({ ...node, maxCurrent })}
+      />
+      <p className="muted">
+        {node.voltage} V, {node.phases === 3 ? 'třífázová' : 'jednofázová'}
+      </p>
+    </>
+  );
+}
+
+function DistributorForm({
+  catalog,
+  node,
+  onChange,
+  newId,
+}: {
+  catalog: Catalog;
+  node: Distributor;
+  onChange: (n: Distributor) => void;
+  newId: () => string;
+}) {
+  const updateOutput = (output: DistributorOutput) =>
+    onChange({ ...node, outputs: node.outputs.map((o) => (o.id === output.id ? output : o)) });
+  const firstSocket =
+    catalog.defaults.distributorOutputConnectorIds[0] ?? catalog.connectors[0]?.id;
+
+  return (
+    <>
+      <ConnectorSelect
+        label="Vstupní konektor"
+        connectors={catalog.connectors}
+        value={node.inputConnectorId}
+        onChange={(c) => onChange({ ...node, inputConnectorId: c.id })}
+      />
+      <h3>Výstupy</h3>
+      {node.outputs.length === 0 && <p className="muted">Rozvaděč nemá žádné výstupy.</p>}
+      <table className="outputs">
+        <thead>
+          <tr>
+            <th>Zásuvka</th>
+            <th>Jistič</th>
+            <th>Fáze</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {node.outputs.map((output) => {
+            const socket = findConnector(catalog, output.socketConnectorId);
+            const siblings = node.outputs.filter((o) => o.id !== output.id);
+            return (
+              <tr key={output.id}>
+                <td>
+                  <select
+                    aria-label="Zásuvka"
+                    value={output.socketConnectorId}
+                    onChange={(e) =>
+                      updateOutput(withOutputSocket(catalog, output, e.target.value, siblings))
+                    }
+                  >
+                    {catalog.connectors.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  <select
+                    aria-label="Jistič"
+                    value={output.breakerCurrent}
+                    onChange={(e) =>
+                      updateOutput({ ...output, breakerCurrent: Number(e.target.value) })
+                    }
+                  >
+                    {[...new Set(catalog.breakers.map((b) => b.ratedCurrent))].map((a) => (
+                      <option key={a} value={a}>
+                        {a} A
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  {socket.phases === 3 ? (
+                    <span className="muted">3f</span>
+                  ) : (
+                    <select
+                      aria-label="Fáze"
+                      value={output.phase}
+                      onChange={(e) =>
+                        updateOutput({
+                          ...output,
+                          phase: e.target.value as DistributorOutput['phase'],
+                        })
+                      }
+                    >
+                      {PHASES.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </td>
+                <td>
+                  <button
+                    className="icon"
+                    aria-label="Odebrat výstup"
+                    title="Odebrat výstup"
+                    onClick={() =>
+                      onChange({ ...node, outputs: node.outputs.filter((o) => o.id !== output.id) })
+                    }
+                  >
+                    ×
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {firstSocket && (
+        <button
+          onClick={() =>
+            onChange({
+              ...node,
+              outputs: [...node.outputs, createOutput(catalog, newId(), firstSocket, node.outputs)],
+            })
+          }
+        >
+          + Přidat výstup
+        </button>
+      )}
+    </>
+  );
+}
+
+function ConsumerForm({
+  catalog,
+  node,
+  onChange,
+  types,
+  usage,
+  onEditType,
+  onDeriveType,
+}: {
+  catalog: Catalog;
+  node: Consumer;
+  onChange: (n: Consumer) => void;
+  types: ConsumerType[];
+  usage: number;
+  onEditType: (type: ConsumerType) => void;
+  onDeriveType: (consumer: Consumer) => void;
+}) {
+  const plug = findConnector(catalog, node.plugConnectorId);
+  const current = consumerCurrent(catalog, node);
+  const type = types.find((t) => t.id === node.typeId);
+  return (
+    <>
+      <Field label="Typ spotřebiče">
+        {(id) => (
+          <select
+            id={id}
+            value={type ? node.typeId : ''}
+            onChange={(e) => {
+              const next = types.find((t) => t.id === e.target.value);
+              if (next) onChange(applyConsumerType(catalog, node, next));
+            }}
+          >
+            {!type && <option value="">(typ už v knihovně není)</option>}
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.icon} {t.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <dl className="props">
+        <dt>Zástrčka</dt>
+        <dd>{plug.name}</dd>
+        <dt>Příkon</dt>
+        <dd>{formatNumber(node.power)} W</dd>
+        <dt>cos φ</dt>
+        <dd>{formatNumber(node.powerFactor)}</dd>
+        <dt>Proud</dt>
+        <dd>
+          {formatNumber(current, 1)} A{node.phases === 3 ? ' na fázi' : ''}
+        </dd>
+      </dl>
+      {current > plug.ratedCurrent && (
+        <p className="warning">
+          Proud překračuje jmenovitý proud zástrčky ({plug.ratedCurrent} A).
+        </p>
+      )}
+      {type && (
+        <>
+          <div className="button-row">
+            <button onClick={() => onEditType(type)}>Upravit typ</button>
+            <button onClick={() => onDeriveType(node)}>Upravit jen tento kus</button>
+          </div>
+          <p className="muted small">
+            Úprava typu změní všech {usage} kusů. Úprava jen tohoto kusu (i pravým tlačítkem na
+            půdorysu) vytvoří nový typ.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
+function ConnectorSelect({
+  label,
+  connectors,
+  value,
+  onChange,
+}: {
+  label: string;
+  connectors: ConnectorSpec[];
+  value: string;
+  onChange: (connector: ConnectorSpec) => void;
+}) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => {
+            const connector = connectors.find((c) => c.id === e.target.value);
+            if (connector) onChange(connector);
+          }}
+        >
+          {connectors.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  onCommit: (value: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <input
+          id={id}
+          defaultValue={value}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v && v !== value) onCommit(v);
+            else e.target.value = value;
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      )}
+    </Field>
+  );
+}
+
+function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children(id)}
+    </div>
+  );
+}

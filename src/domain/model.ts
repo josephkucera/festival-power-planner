@@ -53,11 +53,32 @@ export interface Distributor {
   position: Point;
 }
 
-/** Electrical consumer (spotřebič). */
+/**
+ * Type of consumer in the user's library (e.g. "Kávovar 2 páky"). Placed consumers are
+ * instances of a type and take power, plug and icon from it.
+ */
+export interface ConsumerType {
+  id: Id;
+  name: string;
+  /** Short symbol (emoji) shown on the plan. */
+  icon: string;
+  /** Plug type; references the catalog. */
+  plugConnectorId: Id;
+  /** Active power in W. */
+  power: number;
+  /** cos φ, in (0, 1]. */
+  powerFactor: number;
+}
+
+/** Electrical consumer (spotřebič), an instance of a consumer type. */
 export interface Consumer {
   kind: 'consumer';
   id: Id;
+  /** Instance name, e.g. "Kávovar 2". */
   name: string;
+  typeId: Id;
+  /** Copied from the type. */
+  icon: string;
   /** Active power in W. */
   power: number;
   /** cos φ, in (0, 1]. */

@@ -1,0 +1,117 @@
+import type { KonvaEventObject } from 'konva/lib/Node';
+import { Circle, Group, Rect, Text } from 'react-konva';
+import type { PlanNode, Point } from '../../domain/model';
+import { NODE_COLORS, NODE_LETTERS } from '../nodeStyle';
+
+/** Symbol size in screen px (constant regardless of zoom). */
+const SIZE = 28;
+const SELECTION_COLOR = '#f59f00';
+
+interface Props {
+  node: PlanNode;
+  /** Plan px per screen px, keeps the symbol a constant size on screen. */
+  px: number;
+  label: string;
+  selected: boolean;
+  draggable: boolean;
+  onSelect: () => void;
+  onMove: (position: Point) => void;
+  /** Right click; receives the viewport (client) position for a context menu. */
+  onContextMenu: (client: Point) => void;
+}
+
+export function NodeShape({
+  node,
+  px,
+  label,
+  selected,
+  draggable,
+  onSelect,
+  onMove,
+  onContextMenu,
+}: Props) {
+  const s = SIZE * px;
+  const color = NODE_COLORS[node.kind];
+  const setCursor = (e: KonvaEventObject<MouseEvent>, cursor: string) => {
+    const container = e.target.getStage()?.container();
+    if (container) container.style.cursor = cursor;
+  };
+  const selection = { stroke: SELECTION_COLOR, strokeWidth: 4 * px };
+  const outline = selected ? selection : { stroke: 'white', strokeWidth: 2 * px };
+
+  return (
+    <Group
+      x={node.position.x}
+      y={node.position.y}
+      draggable={draggable}
+      onMouseDown={(e) => {
+        // Keep the stage from treating this as an empty-canvas action.
+        e.cancelBubble = true;
+      }}
+      onClick={(e) => {
+        e.cancelBubble = true;
+        onSelect();
+      }}
+      onDragStart={(e) => {
+        e.cancelBubble = true;
+        onSelect();
+      }}
+      onDragEnd={(e) => {
+        e.cancelBubble = true;
+        onMove({ x: e.target.x(), y: e.target.y() });
+      }}
+      onContextMenu={(e) => {
+        e.evt.preventDefault();
+        e.cancelBubble = true;
+        onSelect();
+        onContextMenu({ x: e.evt.clientX, y: e.evt.clientY });
+      }}
+      onMouseEnter={(e) => setCursor(e, draggable ? 'move' : 'pointer')}
+      onMouseLeave={(e) => setCursor(e, '')}
+    >
+      {node.kind === 'consumer' ? (
+        <Circle
+          radius={s / 2}
+          fill="white"
+          {...(selected ? selection : { stroke: color, strokeWidth: 3 * px })}
+        />
+      ) : (
+        <Rect
+          x={(-s * (node.kind === 'distributor' ? 1.3 : 1)) / 2}
+          y={-s / 2}
+          width={s * (node.kind === 'distributor' ? 1.3 : 1)}
+          height={s}
+          cornerRadius={node.kind === 'distributor' ? 4 * px : 0}
+          fill={color}
+          {...outline}
+        />
+      )}
+      <Text
+        text={node.kind === 'consumer' ? node.icon : NODE_LETTERS[node.kind]}
+        x={-s / 2}
+        y={-s / 2}
+        width={s}
+        height={s}
+        align="center"
+        verticalAlign="middle"
+        fontSize={(node.kind === 'consumer' ? 16 : 14) * px}
+        fontStyle="bold"
+        fill="white"
+        listening={false}
+      />
+      <Text
+        text={label}
+        x={-80 * px}
+        y={s / 2 + 4 * px}
+        width={160 * px}
+        align="center"
+        fontSize={12 * px}
+        fill="#1c1c1e"
+        stroke="white"
+        strokeWidth={3 * px}
+        fillAfterStrokeEnabled
+        listening={false}
+      />
+    </Group>
+  );
+}

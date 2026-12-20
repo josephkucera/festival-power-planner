@@ -49,12 +49,24 @@ export interface PlanningSettings {
   maxPiecesPerBranch: number;
 }
 
+/** Defaults for newly placed elements (references into the catalog, not parameters). */
+export interface ElementDefaults {
+  sourceConnectorId: Id;
+  distributorInputConnectorId: Id;
+  distributorOutputConnectorIds: Id[];
+  consumerPlugConnectorId: Id;
+  /** W */
+  consumerPower: number;
+  consumerPowerFactor: number;
+}
+
 export interface Catalog {
   connectors: ConnectorSpec[];
   cableTypes: CableTypeSpec[];
   breakers: BreakerSpec[];
   standardLengths: StandardLengths[];
   settings: PlanningSettings;
+  defaults: ElementDefaults;
 }
 
 export function findConnector(catalog: Catalog, id: Id): ConnectorSpec {

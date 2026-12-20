@@ -1,0 +1,50 @@
+[
+  {
+    "id": "example-espresso-2gr",
+    "name": "Kávovar 2 páky",
+    "icon": "☕",
+    "plugConnectorId": "cee-400-16",
+    "power": 5000,
+    "powerFactor": 1
+  },
+  {
+    "id": "example-grinder",
+    "name": "Mlýnek na kávu",
+    "icon": "⚙️",
+    "plugConnectorId": "schuko-230-16",
+    "power": 800,
+    "powerFactor": 0.85
+  },
+  {
+    "id": "example-fridge",
+    "name": "Chladnička",
+    "icon": "🧊",
+    "plugConnectorId": "schuko-230-16",
+    "power": 300,
+    "powerFactor": 0.8
+  },
+  {
+    "id": "example-kettle",
+    "name": "Varná konvice",
+    "icon": "💧",
+    "plugConnectorId": "schuko-230-16",
+    "power": 2000,
+    "powerFactor": 1
+  },
+  {
+    "id": "example-pos",
+    "name": "Pokladna",
+    "icon": "🧾",
+    "plugConnectorId": "schuko-230-16",
+    "power": 100,
+    "powerFactor": 0.9
+  },
+  {
+    "id": "example-lights",
+    "name": "Osvětlení stánku",
+    "icon": "💡",
+    "plugConnectorId": "schuko-230-16",
+    "power": 400,
+    "powerFactor": 0.95
+  }
+]
