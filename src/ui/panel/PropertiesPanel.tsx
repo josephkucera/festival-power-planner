@@ -30,6 +30,8 @@ interface Props {
   newId: () => string;
   consumerTypes: ConsumerType[];
   onEditType: (type: ConsumerType) => void;
+  /** Edit only this consumer (creates a new type). */
+  onDeriveType: (consumer: Consumer) => void;
   /** Library section shown when nothing is selected. */
   library: ReactNode;
 }
@@ -43,6 +45,7 @@ export function PropertiesPanel({
   newId,
   consumerTypes,
   onEditType,
+  onDeriveType,
   library,
 }: Props) {
   if (!node) {
@@ -76,6 +79,7 @@ export function PropertiesPanel({
           types={consumerTypes}
           usage={nodes.filter((n) => n.kind === 'consumer' && n.typeId === node.typeId).length}
           onEditType={onEditType}
+          onDeriveType={onDeriveType}
         />
       )}
       <div className="panel-actions">
@@ -250,6 +254,7 @@ function ConsumerForm({
   types,
   usage,
   onEditType,
+  onDeriveType,
 }: {
   catalog: Catalog;
   node: Consumer;
@@ -257,6 +262,7 @@ function ConsumerForm({
   types: ConsumerType[];
   usage: number;
   onEditType: (type: ConsumerType) => void;
+  onDeriveType: (consumer: Consumer) => void;
 }) {
   const plug = findConnector(catalog, node.plugConnectorId);
   const current = consumerCurrent(catalog, node);
@@ -301,9 +307,13 @@ function ConsumerForm({
       )}
       {type && (
         <>
-          <button onClick={() => onEditType(type)}>Upravit typ</button>
+          <div className="button-row">
+            <button onClick={() => onEditType(type)}>Upravit typ</button>
+            <button onClick={() => onDeriveType(node)}>Upravit jen tento kus</button>
+          </div>
           <p className="muted small">
-            Příkon a zástrčku nastavujete u typu; změna se projeví u všech {usage} kusů.
+            Úprava typu změní všech {usage} kusů. Úprava jen tohoto kusu (i pravým tlačítkem na
+            půdorysu) vytvoří nový typ.
           </p>
         </>
       )}

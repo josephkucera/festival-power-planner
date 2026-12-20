@@ -18,14 +18,34 @@ interface Props {
   catalog: Catalog;
   /** Type being edited, or a prefilled new type. */
   initial: ConsumerType;
-  isNew: boolean;
+  /**
+   * new = create a library type; edit = change a type and all its instances;
+   * derive = edit one placed consumer, which creates a new type for it.
+   */
+  mode: 'new' | 'edit' | 'derive';
+  /** Name of the type the edited consumer currently uses (derive mode). */
+  baseTypeName?: string;
   /** How many placed consumers use this type in the current project. */
   usage: number;
   onSave: (type: ConsumerType) => void;
   onCancel: () => void;
 }
 
-export function ConsumerTypeDialog({ catalog, initial, isNew, usage, onSave, onCancel }: Props) {
+const TITLES: Record<Props['mode'], string> = {
+  new: 'Nový typ spotřebiče',
+  edit: 'Upravit typ spotřebiče',
+  derive: 'Upravit tento kus',
+};
+
+export function ConsumerTypeDialog({
+  catalog,
+  initial,
+  mode,
+  baseTypeName,
+  usage,
+  onSave,
+  onCancel,
+}: Props) {
   const [name, setName] = useState(initial.name);
   const [icon, setIcon] = useState(initial.icon);
   const [plugId, setPlugId] = useState(initial.plugConnectorId);
@@ -56,7 +76,13 @@ export function ConsumerTypeDialog({ catalog, initial, isNew, usage, onSave, onC
   return (
     <div className="dialog-backdrop" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
       <form className="dialog" onSubmit={submit} aria-labelledby="consumer-type-title">
-        <h2 id="consumer-type-title">{isNew ? 'Nový typ spotřebiče' : 'Upravit typ spotřebiče'}</h2>
+        <h2 id="consumer-type-title">{TITLES[mode]}</h2>
+        {mode === 'derive' && (
+          <p className="muted small">
+            Uložením vznikne v knihovně nový typ a tento kus se na něj přepne. Ostatní kusy typu „
+            {baseTypeName}“ zůstanou beze změny.
+          </p>
+        )}
         <div className="field">
           <label htmlFor="ct-name">Název</label>
           <input
@@ -125,7 +151,7 @@ export function ConsumerTypeDialog({ catalog, initial, isNew, usage, onSave, onC
             )}
           </p>
         )}
-        {!isNew && usage > 0 && (
+        {mode === 'edit' && usage > 0 && (
           <p className="muted">Změna se projeví u všech {usage} umístěných kusů v projektu.</p>
         )}
         {problems.map((p) => (

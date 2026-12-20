@@ -16,9 +16,20 @@ interface Props {
   draggable: boolean;
   onSelect: () => void;
   onMove: (position: Point) => void;
+  /** Right click; receives the viewport (client) position for a context menu. */
+  onContextMenu: (client: Point) => void;
 }
 
-export function NodeShape({ node, px, label, selected, draggable, onSelect, onMove }: Props) {
+export function NodeShape({
+  node,
+  px,
+  label,
+  selected,
+  draggable,
+  onSelect,
+  onMove,
+  onContextMenu,
+}: Props) {
   const s = SIZE * px;
   const color = NODE_COLORS[node.kind];
   const setCursor = (e: KonvaEventObject<MouseEvent>, cursor: string) => {
@@ -48,6 +59,12 @@ export function NodeShape({ node, px, label, selected, draggable, onSelect, onMo
       onDragEnd={(e) => {
         e.cancelBubble = true;
         onMove({ x: e.target.x(), y: e.target.y() });
+      }}
+      onContextMenu={(e) => {
+        e.evt.preventDefault();
+        e.cancelBubble = true;
+        onSelect();
+        onContextMenu({ x: e.evt.clientX, y: e.evt.clientY });
       }}
       onMouseEnter={(e) => setCursor(e, draggable ? 'move' : 'pointer')}
       onMouseLeave={(e) => setCursor(e, '')}

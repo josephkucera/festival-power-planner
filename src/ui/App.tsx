@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type ChangeEvent } from 'react';
 import type { Rect } from '../domain/geometry';
 import { defaultCatalog } from '../catalog';
-import { countTypeUsage, createConsumerFromType } from '../domain/consumerTypes';
-import type { ConsumerType, Id, PlanNode, Point } from '../domain/model';
+import {
+  applyConsumerType,
+  countTypeUsage,
+  createConsumerFromType,
+  typeDraftFromConsumer,
+} from '../domain/consumerTypes';
+import type { Consumer, ConsumerType, Id, PlanNode, Point } from '../domain/model';
 import { createDistributor, createSource, nextNodeName } from '../domain/nodes';
 import { useConsumerLibrary } from '../state/consumerLibrary';
 import { initialPlanState, planReducer } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
 import { DEFAULT_CONSUMER_ICON } from './consumerIcons';
 import { ConsumerTypeDialog } from './ConsumerTypeDialog';
+import { ContextMenu, type MenuItem } from './ContextMenu';
 import { ConsumerLibrary } from './panel/ConsumerLibrary';
 import { PlanCanvas } from './canvas/PlanCanvas';
 import { NODE_COLORS, NODE_KIND_LABELS } from './nodeStyle';
@@ -95,15 +101,34 @@ export function App() {
   const [placingTypeId, setPlacingTypeId] = useState<Id | null>(null);
   const placingType =
     library.types.find((t) => t.id === placingTypeId) ?? library.types[0] ?? undefined;
-  const [editingType, setEditingType] = useState<{ type: ConsumerType; isNew: boolean } | null>(
-    null,
-  );
+  /** Open type dialog; in derive mode `consumer` is the instance being edited. */
+  const [editingType, setEditingType] = useState<{
+    type: ConsumerType;
+    mode: 'new' | 'edit' | 'derive';
+    consumer?: Consumer;
+  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ nodeId: Id; at: Point } | null>(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
-  const saveConsumerType = (type: ConsumerType, isNew: boolean) => {
+  const deriveTypeFor = (consumer: Consumer) =>
+    setEditingType({
+      type: typeDraftFromConsumer(consumer, newId(), library.types),
+      mode: 'derive',
+      consumer,
+    });
+
+  const saveConsumerType = (type: ConsumerType) => {
+    if (!editingType) return;
+    const { mode, consumer } = editingType;
     library.saveType(type);
-    dispatch({ type: 'consumerTypeUpdated', consumerType: type, catalog });
     setEditingType(null);
-    if (isNew) {
+    if (mode === 'derive' && consumer) {
+      // Only the edited instance switches to the new type.
+      dispatch({ type: 'nodeUpdated', node: applyConsumerType(catalog, consumer, type) });
+      return;
+    }
+    dispatch({ type: 'consumerTypeUpdated', consumerType: type, catalog });
+    if (mode === 'new') {
       // A freshly created type is ready to be placed.
       setPlacingTypeId(type.id);
       if (state.floorPlan) setToolState('place-consumer');
@@ -148,6 +173,24 @@ export function App() {
       setFitRequest((n) => n + 1);
     }
     setToolState(next);
+  };
+
+  const contextMenuItems = (nodeId: Id): MenuItem[] => {
+    const node = state.nodes.find((n) => n.id === nodeId);
+    if (!node) return [];
+    const items: MenuItem[] = [];
+    if (node.kind === 'consumer') {
+      items.push({ label: 'Upravit tento kus (příkon…)', onSelect: () => deriveTypeFor(node) });
+      const type = library.types.find((t) => t.id === node.typeId);
+      if (type) {
+        items.push({
+          label: `Upravit typ „${type.name}“`,
+          onSelect: () => setEditingType({ type, mode: 'edit' }),
+        });
+      }
+    }
+    items.push({ label: 'Smazat', danger: true, onSelect: () => deleteNode(node.id) });
+    return items;
   };
 
   const hasWork = state.nodes.length > 0 || state.scale !== null || state.cropRegions.length > 0;
@@ -356,6 +399,10 @@ export function App() {
               const node = state.nodes.find((n) => n.id === id);
               if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
             }}
+            onNodeContextMenu={(nodeId, at) => {
+              setSelectedNodeId(nodeId);
+              setContextMenu({ nodeId, at });
+            }}
             fitRequest={fitRequest}
             onZoomChange={setZoom}
           />
@@ -369,7 +416,8 @@ export function App() {
           onDelete={(node) => deleteNode(node.id)}
           newId={newId}
           consumerTypes={library.types}
-          onEditType={(type) => setEditingType({ type, isNew: false })}
+          onEditType={(type) => setEditingType({ type, mode: 'edit' })}
+          onDeriveType={deriveTypeFor}
           library={
             <ConsumerLibrary
               catalog={catalog}
@@ -380,9 +428,9 @@ export function App() {
                 setPlacingTypeId(type.id);
                 if (floorPlan) setTool('place-consumer');
               }}
-              onEdit={(type) => setEditingType({ type, isNew: false })}
+              onEdit={(type) => setEditingType({ type, mode: 'edit' })}
               onDelete={deleteConsumerType}
-              onCreate={() => setEditingType({ type: newConsumerType(), isNew: true })}
+              onCreate={() => setEditingType({ type: newConsumerType(), mode: 'new' })}
             />
           }
         />
@@ -419,13 +467,28 @@ export function App() {
         />
       )}
 
+      {contextMenu && (
+        <ContextMenu
+          at={contextMenu.at}
+          items={contextMenuItems(contextMenu.nodeId)}
+          onClose={closeContextMenu}
+        />
+      )}
+
       {editingType && (
         <ConsumerTypeDialog
           catalog={catalog}
           initial={editingType.type}
-          isNew={editingType.isNew}
+          mode={editingType.mode}
+          {...(editingType.consumer
+            ? {
+                baseTypeName:
+                  library.types.find((t) => t.id === editingType.consumer?.typeId)?.name ??
+                  editingType.consumer.name,
+              }
+            : {})}
           usage={countTypeUsage(state.nodes, editingType.type.id)}
-          onSave={(type) => saveConsumerType(type, editingType.isNew)}
+          onSave={saveConsumerType}
           onCancel={() => setEditingType(null)}
         />
       )}

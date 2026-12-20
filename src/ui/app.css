@@ -510,3 +510,34 @@ button.danger {
 .props dd {
   margin: 0;
 }
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 220px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+}
+
+.context-menu button {
+  width: 100%;
+  border: none;
+  text-align: left;
+  border-radius: 4px;
+}
+
+.context-menu button:hover,
+.context-menu button:focus-visible {
+  background: #f1f3f5;
+}

@@ -36,6 +36,7 @@ interface Props {
   /** Click on the plan with a placement tool. */
   onPlace: (position: Point) => void;
   onMoveNode: (id: Id, position: Point) => void;
+  onNodeContextMenu: (id: Id, client: Point) => void;
   /** Incremented by the parent to request "fit to screen". */
   fitRequest: number;
   onZoomChange: (zoom: number) => void;
@@ -63,6 +64,7 @@ export function PlanCanvas({
   onSelectNode,
   onPlace,
   onMoveNode,
+  onNodeContextMenu,
   fitRequest,
   onZoomChange,
 }: Props) {
@@ -202,6 +204,7 @@ export function PlanCanvas({
           onWheel={handleWheel}
           onClick={handleClick}
           onMouseDown={handleMouseDown}
+          onContextMenu={(e) => e.evt.preventDefault()}
           onMouseMove={() => setPointer(planPointer())}
         >
           <Layer listening={false}>
@@ -257,6 +260,7 @@ export function PlanCanvas({
                 draggable={tool === 'pan'}
                 onSelect={() => onSelectNode(node.id)}
                 onMove={(position) => onMoveNode(node.id, position)}
+                onContextMenu={(client) => onNodeContextMenu(node.id, client)}
               />
             ))}
           </Layer>
