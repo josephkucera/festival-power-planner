@@ -25,4 +25,15 @@ describe('fitView', () => {
     expect(view.x).toBeCloseTo(24);
     expect(view.y).toBeCloseTo(149);
   });
+
+  it('fits an offset region', () => {
+    const view = fitView(
+      { x: 200, y: 100, width: 500, height: 250 },
+      { width: 548, height: 548 },
+      24,
+    );
+    expect(view.scale).toBeCloseTo(1);
+    expect(view.x).toBeCloseTo(24 - 200);
+    expect(view.y).toBeCloseTo(149 - 100);
+  });
 });

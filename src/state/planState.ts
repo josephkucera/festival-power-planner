@@ -1,4 +1,4 @@
-import { scaleFromCalibration } from '../domain/geometry';
+import { clipRect, scaleFromCalibration, type Rect } from '../domain/geometry';
 import type { Point, Scale } from '../domain/model';
 
 export interface FloorPlan {
@@ -9,6 +9,8 @@ export interface FloorPlan {
   height: number;
   fileName: string;
   sourceKind: 'image' | 'pdf';
+  /** 1-based page number and page count for PDF sources. */
+  page?: { number: number; count: number };
 }
 
 export interface Calibration {
@@ -22,24 +24,39 @@ export interface PlanState {
   floorPlan: FloorPlan | null;
   calibration: Calibration | null;
   scale: Scale | null;
+  /**
+   * Visible parts of the floor plan in plan pixels. Empty = the whole plan is visible.
+   * Cropping only masks the image, so plan coordinates and the scale stay valid.
+   */
+  cropRegions: Rect[];
 }
 
 export type PlanAction =
   | { type: 'floorPlanLoaded'; floorPlan: FloorPlan }
   | { type: 'calibrationSet'; calibration: Calibration }
-  | { type: 'calibrationCleared' };
+  | { type: 'calibrationCleared' }
+  | { type: 'cropRegionAdded'; region: Rect; replace: boolean }
+  | { type: 'cropRegionRemoved'; index: number }
+  | { type: 'cropCleared' };
 
 export const initialPlanState: PlanState = {
   floorPlan: null,
   calibration: null,
   scale: null,
+  cropRegions: [],
 };
 
 export function planReducer(state: PlanState, action: PlanAction): PlanState {
   switch (action.type) {
     case 'floorPlanLoaded':
-      // A new floor plan has its own pixel space, so the old scale no longer applies.
-      return { ...state, floorPlan: action.floorPlan, calibration: null, scale: null };
+      // A new floor plan has its own pixel space, so the old scale and crop no longer apply.
+      return {
+        ...state,
+        floorPlan: action.floorPlan,
+        calibration: null,
+        scale: null,
+        cropRegions: [],
+      };
     case 'calibrationSet': {
       const { a, b, realLength } = action.calibration;
       return {
@@ -50,5 +67,19 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
     }
     case 'calibrationCleared':
       return { ...state, calibration: null, scale: null };
+    case 'cropRegionAdded': {
+      if (!state.floorPlan) return state;
+      const bounds = { x: 0, y: 0, width: state.floorPlan.width, height: state.floorPlan.height };
+      const region = clipRect(action.region, bounds);
+      if (!region) return state;
+      return {
+        ...state,
+        cropRegions: action.replace ? [region] : [...state.cropRegions, region],
+      };
+    }
+    case 'cropRegionRemoved':
+      return { ...state, cropRegions: state.cropRegions.filter((_, i) => i !== action.index) };
+    case 'cropCleared':
+      return { ...state, cropRegions: [] };
   }
 }

@@ -22,9 +22,9 @@ export function zoomAt(view: View, pointer: Point, factor: number): View {
   return { scale, x: pointer.x - planX * scale, y: pointer.y - planY * scale };
 }
 
-/** View that fits a content box into a container, centred, with padding in screen px. */
+/** View that fits a content box (plan px) into a container, centred, with padding in screen px. */
 export function fitView(
-  content: { width: number; height: number },
+  content: { x?: number; y?: number; width: number; height: number },
   container: { width: number; height: number },
   padding = 24,
 ): View {
@@ -36,7 +36,7 @@ export function fitView(
   const scale = clampZoom(Math.min(availableW / content.width, availableH / content.height));
   return {
     scale,
-    x: (container.width - content.width * scale) / 2,
-    y: (container.height - content.height * scale) / 2,
+    x: (container.width - content.width * scale) / 2 - (content.x ?? 0) * scale,
+    y: (container.height - content.height * scale) / 2 - (content.y ?? 0) * scale,
   };
 }
