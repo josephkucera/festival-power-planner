@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type ChangeEvent } from 'react';
 import type { Rect } from '../domain/geometry';
 import { defaultCatalog } from '../catalog';
-import type { Id, PlanNode, Point } from '../domain/model';
-import { createConsumer, createDistributor, createSource, nextNodeName } from '../domain/nodes';
+import { countTypeUsage, createConsumerFromType } from '../domain/consumerTypes';
+import type { ConsumerType, Id, PlanNode, Point } from '../domain/model';
+import { createDistributor, createSource, nextNodeName } from '../domain/nodes';
+import { useConsumerLibrary } from '../state/consumerLibrary';
 import { initialPlanState, planReducer } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
+import { DEFAULT_CONSUMER_ICON } from './consumerIcons';
+import { ConsumerTypeDialog } from './ConsumerTypeDialog';
+import { ConsumerLibrary } from './panel/ConsumerLibrary';
 import { PlanCanvas } from './canvas/PlanCanvas';
 import { NODE_COLORS, NODE_KIND_LABELS } from './nodeStyle';
 import { PropertiesPanel } from './panel/PropertiesPanel';
@@ -30,16 +35,38 @@ const PLACE_TOOLS: { tool: PlaceTool; kind: PlanNode['kind'] }[] = [
   { tool: 'place-consumer', kind: 'consumer' },
 ];
 
-function createNode(kind: PlanNode['kind'], position: Point, nodes: PlanNode[]): PlanNode {
-  const params = { id: newId(), position, name: nextNodeName(NODE_KIND_LABELS[kind], nodes) };
+function createNode(
+  kind: PlanNode['kind'],
+  position: Point,
+  nodes: PlanNode[],
+  consumerType: ConsumerType | undefined,
+): PlanNode | null {
+  const params = (prefix: string) => ({
+    id: newId(),
+    position,
+    name: nextNodeName(prefix, nodes),
+  });
   switch (kind) {
     case 'source':
-      return createSource(catalog, params);
+      return createSource(catalog, params(NODE_KIND_LABELS.source));
     case 'distributor':
-      return createDistributor(catalog, params, newId);
+      return createDistributor(catalog, params(NODE_KIND_LABELS.distributor), newId);
     case 'consumer':
-      return createConsumer(catalog, params);
+      return consumerType
+        ? createConsumerFromType(catalog, consumerType, params(consumerType.name))
+        : null;
   }
+}
+
+function newConsumerType(): ConsumerType {
+  return {
+    id: newId(),
+    name: '',
+    icon: DEFAULT_CONSUMER_ICON,
+    plugConnectorId: catalog.defaults.consumerPlugConnectorId,
+    power: catalog.defaults.consumerPower,
+    powerFactor: catalog.defaults.consumerPowerFactor,
+  };
 }
 
 function nodeLabel(node: PlanNode): string {
@@ -64,6 +91,30 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<Id | null>(null);
   const selectedNode = state.nodes.find((n) => n.id === selectedNodeId) ?? null;
+  const library = useConsumerLibrary(catalog);
+  const [placingTypeId, setPlacingTypeId] = useState<Id | null>(null);
+  const placingType =
+    library.types.find((t) => t.id === placingTypeId) ?? library.types[0] ?? undefined;
+  const [editingType, setEditingType] = useState<{ type: ConsumerType; isNew: boolean } | null>(
+    null,
+  );
+
+  const saveConsumerType = (type: ConsumerType, isNew: boolean) => {
+    library.saveType(type);
+    dispatch({ type: 'consumerTypeUpdated', consumerType: type, catalog });
+    setEditingType(null);
+    if (isNew) {
+      // A freshly created type is ready to be placed.
+      setPlacingTypeId(type.id);
+      if (state.floorPlan) setToolState('place-consumer');
+    }
+  };
+
+  const deleteConsumerType = (type: ConsumerType) => {
+    if (!window.confirm(`Smazat typ „${type.name}“ z knihovny?`)) return;
+    library.deleteType(type.id);
+    if (placingTypeId === type.id) setPlacingTypeId(null);
+  };
 
   const deleteNode = useCallback((id: Id) => {
     dispatch({ type: 'nodeRemoved', id });
@@ -99,9 +150,12 @@ export function App() {
     setToolState(next);
   };
 
-  const hasWork = state.scale !== null || state.cropRegions.length > 0;
+  const hasWork = state.nodes.length > 0 || state.scale !== null || state.cropRegions.length > 0;
   const confirmReplace = () =>
-    !hasWork || window.confirm('Nový půdorys zruší nastavené měřítko a výřez. Pokračovat?');
+    !hasWork ||
+    window.confirm(
+      'Nový půdorys založí nový projekt. Rozmístěné prvky, měřítko a výřez se zahodí. Pokračovat?',
+    );
 
   const run = async (task: () => Promise<void>) => {
     setLoading(true);
@@ -124,6 +178,7 @@ export function App() {
     run(async () => {
       const floorPlan = await loadPdfPageFloorPlan(source, pageNumber);
       dispatch({ type: 'floorPlanLoaded', floorPlan });
+      setSelectedNodeId(null);
       setPdf(source);
       setToolState('calibrate');
     });
@@ -136,6 +191,7 @@ export function App() {
       assertSupported(file);
       if (!isPdf(file)) {
         dispatch({ type: 'floorPlanLoaded', floorPlan: await loadImageFloorPlan(file) });
+        setSelectedNodeId(null);
         setPdf(null);
         setToolState('calibrate');
         return;
@@ -219,7 +275,7 @@ export function App() {
               key={t}
               className={tool === t ? 'active' : ''}
               onClick={() => setTool(t)}
-              disabled={!floorPlan}
+              disabled={!floorPlan || (kind === 'consumer' && !placingType)}
               title={`Umístit: ${NODE_KIND_LABELS[kind]}`}
             >
               <span
@@ -269,6 +325,9 @@ export function App() {
             )}
             {floorPlan && isPlaceTool(tool) && (
               <div className="banner banner-info">
+                {tool === 'place-consumer' && placingType
+                  ? `Umísťujete: ${placingType.icon} ${placingType.name}. Typ změníte v knihovně vpravo. `
+                  : ''}
                 Klikněte do půdorysu pro umístění prvku. Esc ukončí umísťování.
               </div>
             )}
@@ -288,7 +347,8 @@ export function App() {
             onPlace={(position) => {
               const kind = PLACE_TOOLS.find((p) => p.tool === tool)?.kind;
               if (!kind) return;
-              const node = createNode(kind, position, state.nodes);
+              const node = createNode(kind, position, state.nodes, placingType);
+              if (!node) return;
               dispatch({ type: 'nodeAdded', node });
               setSelectedNodeId(node.id);
             }}
@@ -308,6 +368,23 @@ export function App() {
           onChange={(node) => dispatch({ type: 'nodeUpdated', node })}
           onDelete={(node) => deleteNode(node.id)}
           newId={newId}
+          consumerTypes={library.types}
+          onEditType={(type) => setEditingType({ type, isNew: false })}
+          library={
+            <ConsumerLibrary
+              catalog={catalog}
+              types={library.types}
+              placingTypeId={tool === 'place-consumer' ? (placingType?.id ?? null) : null}
+              usage={(id) => countTypeUsage(state.nodes, id)}
+              onPlace={(type) => {
+                setPlacingTypeId(type.id);
+                if (floorPlan) setTool('place-consumer');
+              }}
+              onEdit={(type) => setEditingType({ type, isNew: false })}
+              onDelete={deleteConsumerType}
+              onCreate={() => setEditingType({ type: newConsumerType(), isNew: true })}
+            />
+          }
         />
       </main>
 
@@ -339,6 +416,17 @@ export function App() {
           {...(pagePicker === pdf && floorPlan?.page ? { currentPage: floorPlan.page.number } : {})}
           onSelect={handlePageSelect}
           onCancel={handlePageCancel}
+        />
+      )}
+
+      {editingType && (
+        <ConsumerTypeDialog
+          catalog={catalog}
+          initial={editingType.type}
+          isNew={editingType.isNew}
+          usage={countTypeUsage(state.nodes, editingType.type.id)}
+          onSave={(type) => saveConsumerType(type, editingType.isNew)}
+          onCancel={() => setEditingType(null)}
         />
       )}
 

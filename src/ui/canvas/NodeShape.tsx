@@ -53,7 +53,11 @@ export function NodeShape({ node, px, label, selected, draggable, onSelect, onMo
       onMouseLeave={(e) => setCursor(e, '')}
     >
       {node.kind === 'consumer' ? (
-        <Circle radius={s / 2} fill={color} {...outline} />
+        <Circle
+          radius={s / 2}
+          fill="white"
+          {...(selected ? selection : { stroke: color, strokeWidth: 3 * px })}
+        />
       ) : (
         <Rect
           x={(-s * (node.kind === 'distributor' ? 1.3 : 1)) / 2}
@@ -66,14 +70,14 @@ export function NodeShape({ node, px, label, selected, draggable, onSelect, onMo
         />
       )}
       <Text
-        text={NODE_LETTERS[node.kind]}
+        text={node.kind === 'consumer' ? node.icon : NODE_LETTERS[node.kind]}
         x={-s / 2}
         y={-s / 2}
         width={s}
         height={s}
         align="center"
         verticalAlign="middle"
-        fontSize={14 * px}
+        fontSize={(node.kind === 'consumer' ? 16 : 14) * px}
         fontStyle="bold"
         fill="white"
         listening={false}

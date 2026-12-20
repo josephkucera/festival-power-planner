@@ -1,8 +1,10 @@
 import { useId, type ReactNode } from 'react';
 import type { Catalog, ConnectorSpec } from '../../domain/catalog';
 import { findConnector } from '../../domain/catalog';
+import { applyConsumerType } from '../../domain/consumerTypes';
 import type {
   Consumer,
+  ConsumerType,
   Distributor,
   DistributorOutput,
   PlanNode,
@@ -12,7 +14,6 @@ import {
   consumerCurrent,
   createOutput,
   PHASES,
-  withConsumerPlug,
   withOutputSocket,
   withSourceConnector,
 } from '../../domain/nodes';
@@ -27,9 +28,23 @@ interface Props {
   onChange: (node: PlanNode) => void;
   onDelete: (node: PlanNode) => void;
   newId: () => string;
+  consumerTypes: ConsumerType[];
+  onEditType: (type: ConsumerType) => void;
+  /** Library section shown when nothing is selected. */
+  library: ReactNode;
 }
 
-export function PropertiesPanel({ catalog, node, nodes, onChange, onDelete, newId }: Props) {
+export function PropertiesPanel({
+  catalog,
+  node,
+  nodes,
+  onChange,
+  onDelete,
+  newId,
+  consumerTypes,
+  onEditType,
+  library,
+}: Props) {
   if (!node) {
     const count = (kind: PlanNode['kind']) => nodes.filter((n) => n.kind === kind).length;
     return (
@@ -39,10 +54,8 @@ export function PropertiesPanel({ catalog, node, nodes, onChange, onDelete, newI
           Přípojky: {count('source')} · Rozvaděče: {count('distributor')} · Spotřebiče:{' '}
           {count('consumer')}
         </p>
-        <p className="muted">
-          Vyberte nástroj Přípojka, Rozvaděč nebo Spotřebič a klikněte do půdorysu. Prvek pak
-          vyberete kliknutím a přesunete tažením v režimu Posun.
-        </p>
+        <p className="muted small">Prvek vyberete kliknutím a přesunete tažením v režimu Posun.</p>
+        {library}
       </aside>
     );
   }
@@ -56,7 +69,14 @@ export function PropertiesPanel({ catalog, node, nodes, onChange, onDelete, newI
         <DistributorForm catalog={catalog} node={node} onChange={onChange} newId={newId} />
       )}
       {node.kind === 'consumer' && (
-        <ConsumerForm catalog={catalog} node={node} onChange={onChange} />
+        <ConsumerForm
+          catalog={catalog}
+          node={node}
+          onChange={onChange}
+          types={consumerTypes}
+          usage={nodes.filter((n) => n.kind === 'consumer' && n.typeId === node.typeId).length}
+          onEditType={onEditType}
+        />
       )}
       <div className="panel-actions">
         <button className="danger" onClick={() => onDelete(node)}>
@@ -227,41 +247,65 @@ function ConsumerForm({
   catalog,
   node,
   onChange,
+  types,
+  usage,
+  onEditType,
 }: {
   catalog: Catalog;
   node: Consumer;
   onChange: (n: Consumer) => void;
+  types: ConsumerType[];
+  usage: number;
+  onEditType: (type: ConsumerType) => void;
 }) {
   const plug = findConnector(catalog, node.plugConnectorId);
   const current = consumerCurrent(catalog, node);
+  const type = types.find((t) => t.id === node.typeId);
   return (
     <>
-      <ConnectorSelect
-        label="Zástrčka"
-        connectors={catalog.connectors}
-        value={node.plugConnectorId}
-        onChange={(c) => onChange(withConsumerPlug(node, c))}
-      />
-      <NumberField
-        label="Příkon"
-        unit="W"
-        value={node.power}
-        onCommit={(power) => onChange({ ...node, power })}
-      />
-      <NumberField
-        label="Účiník cos φ"
-        value={node.powerFactor}
-        max={1}
-        onCommit={(powerFactor) => onChange({ ...node, powerFactor })}
-      />
-      <p className="muted">
-        Proud: {formatNumber(current, 1)} A{node.phases === 3 ? ' na fázi' : ''} ({plug.voltage} V,{' '}
-        {node.phases === 3 ? 'třífázový' : 'jednofázový'})
-      </p>
+      <Field label="Typ spotřebiče">
+        {(id) => (
+          <select
+            id={id}
+            value={type ? node.typeId : ''}
+            onChange={(e) => {
+              const next = types.find((t) => t.id === e.target.value);
+              if (next) onChange(applyConsumerType(catalog, node, next));
+            }}
+          >
+            {!type && <option value="">(typ už v knihovně není)</option>}
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.icon} {t.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <dl className="props">
+        <dt>Zástrčka</dt>
+        <dd>{plug.name}</dd>
+        <dt>Příkon</dt>
+        <dd>{formatNumber(node.power)} W</dd>
+        <dt>cos φ</dt>
+        <dd>{formatNumber(node.powerFactor)}</dd>
+        <dt>Proud</dt>
+        <dd>
+          {formatNumber(current, 1)} A{node.phases === 3 ? ' na fázi' : ''}
+        </dd>
+      </dl>
       {current > plug.ratedCurrent && (
         <p className="warning">
           Proud překračuje jmenovitý proud zástrčky ({plug.ratedCurrent} A).
         </p>
+      )}
+      {type && (
+        <>
+          <button onClick={() => onEditType(type)}>Upravit typ</button>
+          <p className="muted small">
+            Příkon a zástrčku nastavujete u typu; změna se projeví u všech {usage} kusů.
+          </p>
+        </>
       )}
     </>
   );
