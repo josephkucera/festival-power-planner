@@ -1,0 +1,28 @@
+[
+  {
+    "id": "h07rnf-3g1.5",
+    "name": "H07RN-F 3G1,5",
+    "cores": 3,
+    "crossSection": 1.5,
+    "ampacity": 16
+  },
+  {
+    "id": "h07rnf-3g2.5",
+    "name": "H07RN-F 3G2,5",
+    "cores": 3,
+    "crossSection": 2.5,
+    "ampacity": 20
+  },
+  { "id": "h07rnf-3g4", "name": "H07RN-F 3G4", "cores": 3, "crossSection": 4, "ampacity": 32 },
+  {
+    "id": "h07rnf-5g2.5",
+    "name": "H07RN-F 5G2,5",
+    "cores": 5,
+    "crossSection": 2.5,
+    "ampacity": 20
+  },
+  { "id": "h07rnf-5g4", "name": "H07RN-F 5G4", "cores": 5, "crossSection": 4, "ampacity": 32 },
+  { "id": "h07rnf-5g6", "name": "H07RN-F 5G6", "cores": 5, "crossSection": 6, "ampacity": 40 },
+  { "id": "h07rnf-5g10", "name": "H07RN-F 5G10", "cores": 5, "crossSection": 10, "ampacity": 63 },
+  { "id": "h07rnf-5g16", "name": "H07RN-F 5G16", "cores": 5, "crossSection": 16, "ampacity": 80 }
+]

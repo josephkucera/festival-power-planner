@@ -1,0 +1,56 @@
+[
+  {
+    "id": "cee-400-16",
+    "name": "CEE 400 V 16 A (5pól)",
+    "family": "CEE",
+    "voltage": 400,
+    "phases": 3,
+    "poles": 5,
+    "ratedCurrent": 16
+  },
+  {
+    "id": "cee-400-32",
+    "name": "CEE 400 V 32 A (5pól)",
+    "family": "CEE",
+    "voltage": 400,
+    "phases": 3,
+    "poles": 5,
+    "ratedCurrent": 32
+  },
+  {
+    "id": "cee-400-63",
+    "name": "CEE 400 V 63 A (5pól)",
+    "family": "CEE",
+    "voltage": 400,
+    "phases": 3,
+    "poles": 5,
+    "ratedCurrent": 63
+  },
+  {
+    "id": "cee-230-16",
+    "name": "CEE 230 V 16 A (3pól)",
+    "family": "CEE",
+    "voltage": 230,
+    "phases": 1,
+    "poles": 3,
+    "ratedCurrent": 16
+  },
+  {
+    "id": "cee-230-32",
+    "name": "CEE 230 V 32 A (3pól)",
+    "family": "CEE",
+    "voltage": 230,
+    "phases": 1,
+    "poles": 3,
+    "ratedCurrent": 32
+  },
+  {
+    "id": "schuko-230-16",
+    "name": "Schuko 230 V 16 A",
+    "family": "Schuko",
+    "voltage": 230,
+    "phases": 1,
+    "poles": 3,
+    "ratedCurrent": 16
+  }
+]

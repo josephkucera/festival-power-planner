@@ -1,0 +1,82 @@
+import type { Id, PhaseCount } from './model';
+
+/** Catalog types. The data itself lives in src/catalog/. */
+
+export interface ConnectorSpec {
+  id: Id;
+  /** Czech display name. */
+  name: string;
+  family: 'CEE' | 'Schuko';
+  /** Nominal voltage in V. */
+  voltage: number;
+  phases: PhaseCount;
+  /** Number of pins (CEE 5-pin = 3P+N+PE). */
+  poles: number;
+  /** Rated current in A. */
+  ratedCurrent: number;
+}
+
+export interface CableTypeSpec {
+  id: Id;
+  name: string;
+  /** Number of cores, e.g. 3 (L+N+PE) or 5 (3L+N+PE). */
+  cores: number;
+  /** Conductor cross-section in mm². */
+  crossSection: number;
+  /** Approximate current-carrying capacity in A (must be verified for the actual installation). */
+  ampacity: number;
+}
+
+export interface BreakerSpec {
+  /** Rated current in A. */
+  ratedCurrent: number;
+  characteristic: 'B' | 'C' | 'D';
+}
+
+export interface StandardLengths {
+  /** Voltage class in V (230 or 400). */
+  voltage: number;
+  /** Available pre-made cable lengths in m. */
+  lengths: number[];
+}
+
+export interface PlanningSettings {
+  /** Length reserve as a fraction, e.g. 0.1 = 10 %. */
+  lengthReserve: number;
+  /** Total/required ratio from which a joined alternative is suggested. */
+  surplusInfoRatio: number;
+  /** Maximum number of cable pieces joined in one branch. */
+  maxPiecesPerBranch: number;
+}
+
+export interface Catalog {
+  connectors: ConnectorSpec[];
+  cableTypes: CableTypeSpec[];
+  breakers: BreakerSpec[];
+  standardLengths: StandardLengths[];
+  settings: PlanningSettings;
+}
+
+export function findConnector(catalog: Catalog, id: Id): ConnectorSpec {
+  const connector = catalog.connectors.find((c) => c.id === id);
+  if (!connector) {
+    throw new Error(`Unknown connector: ${id}`);
+  }
+  return connector;
+}
+
+export function findCableType(catalog: Catalog, id: Id): CableTypeSpec {
+  const cable = catalog.cableTypes.find((c) => c.id === id);
+  if (!cable) {
+    throw new Error(`Unknown cable type: ${id}`);
+  }
+  return cable;
+}
+
+export function standardLengthsFor(catalog: Catalog, voltage: number): number[] {
+  const entry = catalog.standardLengths.find((s) => s.voltage === voltage);
+  if (!entry) {
+    throw new Error(`No standard cable lengths for voltage class ${voltage} V`);
+  }
+  return entry.lengths;
+}
