@@ -7,6 +7,8 @@ import {
   createOutput,
   createSource,
   defaultBreakerFor,
+  duplicateName,
+  duplicateNode,
   nextNodeName,
   nextOutputPhase,
   withOutputSocket,
@@ -93,5 +95,27 @@ describe('nextNodeName', () => {
         { ...c, name: 'Kávovar' },
       ]),
     ).toBe('Spotřebič 5');
+  });
+});
+
+describe('duplicating', () => {
+  const named = (name: string) => ({ ...createSource(catalog, params), id: name, name });
+
+  it('names the copy with the next free number', () => {
+    const nodes = [named('Kávovar 1'), named('Kávovar 2'), named('Bar')];
+    expect(duplicateName('Kávovar 1', nodes)).toBe('Kávovar 3');
+    expect(duplicateName('Bar', nodes)).toBe('Bar 2');
+    expect(duplicateName('Nový', nodes)).toBe('Nový 1');
+  });
+
+  it('copies a distributor with fresh output ids', () => {
+    const board = createDistributor(catalog, params, newId);
+    const copy = duplicateNode(board, { id: 'n2', name: 'Kopie', position: { x: 0, y: 0 } }, newId);
+    expect(copy).toMatchObject({ id: 'n2', name: 'Kopie', position: { x: 0, y: 0 } });
+    if (copy.kind !== 'distributor') throw new Error();
+    expect(copy.outputs.map((o) => o.socketConnectorId)).toEqual(
+      board.outputs.map((o) => o.socketConnectorId),
+    );
+    expect(copy.outputs.some((o) => board.outputs.some((b) => b.id === o.id))).toBe(false);
   });
 });

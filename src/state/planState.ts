@@ -3,6 +3,7 @@ import type { Catalog } from '../domain/catalog';
 import { reconcileBranches } from '../domain/branches';
 import { syncConsumersWithType } from '../domain/consumerTypes';
 import type { Branch, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
+import { withHistory } from './history';
 
 export interface FloorPlan {
   /** Image data URL (PDF pages are rasterized to PNG). */
@@ -130,3 +131,17 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
   }
   return next;
 }
+
+/** Plan reducer with undo/redo. Loading a plan clears the history. */
+export const planHistoryReducer = withHistory(planReducer, {
+  limit: 100,
+  resets: (a) => a.type === 'floorPlanLoaded' || a.type === 'projectLoaded',
+  // Library types live outside the plan: an edited type applies to every snapshot.
+  appliesEverywhere: (a) => a.type === 'consumerTypeUpdated',
+  // Typing a name or dragging the same element in quick succession is one undo step.
+  coalesceKey: (a) => {
+    if (a.type === 'nodeUpdated') return `node:${a.node.id}`;
+    if (a.type === 'branchUpdated') return `branch:${a.branch.id}`;
+    return null;
+  },
+});
