@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type ChangeEvent } from 'react';
 import type { Rect } from '../domain/geometry';
-import type { Point } from '../domain/model';
+import { defaultCatalog } from '../catalog';
+import type { Id, PlanNode, Point } from '../domain/model';
+import { createConsumer, createDistributor, createSource, nextNodeName } from '../domain/nodes';
 import { initialPlanState, planReducer } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
-import { PlanCanvas, type Tool } from './canvas/PlanCanvas';
+import { PlanCanvas } from './canvas/PlanCanvas';
+import { NODE_COLORS, NODE_KIND_LABELS } from './nodeStyle';
+import { PropertiesPanel } from './panel/PropertiesPanel';
+import { isPlaceTool, type PlaceTool, type Tool } from './tools';
 import {
   assertSupported,
   isPdf,
@@ -15,6 +20,34 @@ import {
 import { PagePickerDialog } from './PagePickerDialog';
 import { formatNumber } from './format';
 import './app.css';
+
+const catalog = defaultCatalog;
+const newId = () => crypto.randomUUID();
+
+const PLACE_TOOLS: { tool: PlaceTool; kind: PlanNode['kind'] }[] = [
+  { tool: 'place-source', kind: 'source' },
+  { tool: 'place-distributor', kind: 'distributor' },
+  { tool: 'place-consumer', kind: 'consumer' },
+];
+
+function createNode(kind: PlanNode['kind'], position: Point, nodes: PlanNode[]): PlanNode {
+  const params = { id: newId(), position, name: nextNodeName(NODE_KIND_LABELS[kind], nodes) };
+  switch (kind) {
+    case 'source':
+      return createSource(catalog, params);
+    case 'distributor':
+      return createDistributor(catalog, params, newId);
+    case 'consumer':
+      return createConsumer(catalog, params);
+  }
+}
+
+function nodeLabel(node: PlanNode): string {
+  if (node.kind === 'consumer') {
+    return `${node.name}\n${formatNumber(node.power / 1000, 2)} kW`;
+  }
+  return node.name;
+}
 
 export function App() {
   const [state, dispatch] = useReducer(planReducer, initialPlanState);
@@ -29,6 +62,29 @@ export function App() {
   /** PDF whose page the user is choosing (new upload or the current PDF). */
   const [pagePicker, setPagePicker] = useState<PdfSource | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<Id | null>(null);
+  const selectedNode = state.nodes.find((n) => n.id === selectedNodeId) ?? null;
+
+  const deleteNode = useCallback((id: Id) => {
+    dispatch({ type: 'nodeRemoved', id });
+    setSelectedNodeId(null);
+  }, []);
+
+  // Delete / Backspace removes the selected node; Escape ends a placement tool.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, select, textarea, .dialog')) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
+        e.preventDefault();
+        deleteNode(selectedNodeId);
+      } else if (e.key === 'Escape' && isPlaceTool(tool)) {
+        setToolState('pan');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedNodeId, tool, deleteNode]);
 
   // Release the PDF document when it is replaced or the app unmounts.
   useEffect(() => {
@@ -156,6 +212,27 @@ export function App() {
             Výřez
           </button>
         </div>
+        <span className="toolbar-separator" />
+        <div className="toolbar-group" role="group" aria-label="Umístit prvek">
+          {PLACE_TOOLS.map(({ tool: t, kind }) => (
+            <button
+              key={t}
+              className={tool === t ? 'active' : ''}
+              onClick={() => setTool(t)}
+              disabled={!floorPlan}
+              title={`Umístit: ${NODE_KIND_LABELS[kind]}`}
+            >
+              <span
+                className="tool-symbol"
+                style={{
+                  background: NODE_COLORS[kind],
+                  borderRadius: kind === 'consumer' ? '50%' : 2,
+                }}
+              />
+              {NODE_KIND_LABELS[kind]}
+            </button>
+          ))}
+        </div>
         {cropRegions.length > 0 && (
           <button onClick={() => dispatch({ type: 'cropCleared' })}>Zobrazit celý půdorys</button>
         )}
@@ -171,35 +248,66 @@ export function App() {
       </header>
 
       <main className="workspace">
-        <div className="banners">
-          {error && (
-            <div className="banner banner-error" role="alert">
-              {error}
-            </div>
-          )}
-          {floorPlan && tool === 'calibrate' && (
-            <div className="banner banner-info">
-              Klikněte na začátek a konec úsečky o známé délce (např. kóty v půdorysu). Esc zruší
-              rozkreslenou úsečku.
-            </div>
-          )}
-          {floorPlan && tool === 'crop' && (
-            <div className="banner banner-info">
-              Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem (nebo
-              Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
-            </div>
-          )}
+        <div className="canvas-area">
+          <div className="banners">
+            {error && (
+              <div className="banner banner-error" role="alert">
+                {error}
+              </div>
+            )}
+            {floorPlan && tool === 'calibrate' && (
+              <div className="banner banner-info">
+                Klikněte na začátek a konec úsečky o známé délce (např. kóty v půdorysu). Esc zruší
+                rozkreslenou úsečku.
+              </div>
+            )}
+            {floorPlan && tool === 'crop' && (
+              <div className="banner banner-info">
+                Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem (nebo
+                Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
+              </div>
+            )}
+            {floorPlan && isPlaceTool(tool) && (
+              <div className="banner banner-info">
+                Klikněte do půdorysu pro umístění prvku. Esc ukončí umísťování.
+              </div>
+            )}
+          </div>
+          <PlanCanvas
+            floorPlan={floorPlan}
+            calibration={calibration}
+            tool={tool}
+            onCalibrationSegment={(a, b) => setPendingSegment({ a, b })}
+            cropRegions={cropRegions}
+            onCropRegion={handleCropRegion}
+            onCropRegionRemove={handleCropRegionRemove}
+            nodes={state.nodes}
+            nodeLabel={nodeLabel}
+            selectedNodeId={selectedNodeId}
+            onSelectNode={setSelectedNodeId}
+            onPlace={(position) => {
+              const kind = PLACE_TOOLS.find((p) => p.tool === tool)?.kind;
+              if (!kind) return;
+              const node = createNode(kind, position, state.nodes);
+              dispatch({ type: 'nodeAdded', node });
+              setSelectedNodeId(node.id);
+            }}
+            onMoveNode={(id, position) => {
+              const node = state.nodes.find((n) => n.id === id);
+              if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
+            }}
+            fitRequest={fitRequest}
+            onZoomChange={setZoom}
+          />
         </div>
-        <PlanCanvas
-          floorPlan={floorPlan}
-          calibration={calibration}
-          tool={tool}
-          onCalibrationSegment={(a, b) => setPendingSegment({ a, b })}
-          cropRegions={cropRegions}
-          onCropRegion={handleCropRegion}
-          onCropRegionRemove={handleCropRegionRemove}
-          fitRequest={fitRequest}
-          onZoomChange={setZoom}
+        {/* Always rendered so the canvas width does not change when a plan loads. */}
+        <PropertiesPanel
+          catalog={catalog}
+          node={selectedNode}
+          nodes={state.nodes}
+          onChange={(node) => dispatch({ type: 'nodeUpdated', node })}
+          onDelete={(node) => deleteNode(node.id)}
+          newId={newId}
         />
       </main>
 
