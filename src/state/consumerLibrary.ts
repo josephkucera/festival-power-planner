@@ -45,5 +45,18 @@ export function useConsumerLibrary(catalog: Catalog) {
   const saveType = useCallback((type: ConsumerType) => setTypes((ts) => upsertType(ts, type)), []);
   const deleteType = useCallback((id: Id) => setTypes((ts) => ts.filter((t) => t.id !== id)), []);
 
-  return { types, saveType, deleteType };
+  /** Add predefined types that are missing from the library; returns how many were added. */
+  const addPredefined = useCallback(() => {
+    const missing = exampleConsumerTypes.filter((e) => !types.some((t) => t.id === e.id));
+    if (missing.length > 0)
+      setTypes((ts) => [...ts, ...missing.filter((m) => !ts.some((t) => t.id === m.id))]);
+    return missing.length;
+  }, [types]);
+
+  /** Add types from an opened project that the library does not have yet. */
+  const mergeTypes = useCallback((incoming: readonly ConsumerType[]) => {
+    setTypes((ts) => [...ts, ...incoming.filter((i) => !ts.some((t) => t.id === i.id))]);
+  }, []);
+
+  return { types, saveType, deleteType, addPredefined, mergeTypes };
 }
