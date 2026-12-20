@@ -51,6 +51,10 @@ export type ConnectProblem =
   | 'input-taken'
   | 'no-free-output'
   | 'output-taken'
+  /** A 3-phase input cannot be fed from the chosen 1-phase socket. */
+  | 'phase-mismatch'
+  /** The board has free outputs, but none can feed a 3-phase input. */
+  | 'no-three-phase-output'
   | 'cycle';
 
 function isReachable(branches: readonly Branch[], fromId: Id, targetId: Id): boolean {
@@ -72,14 +76,46 @@ export function freeOutputs(distributor: Distributor, branches: readonly Branch[
   );
 }
 
-/** Free output of a board, preferring one whose socket matches the end connector. */
+/**
+ * Whether a socket can feed an input. A 3-phase input (consumer or board) cannot run from a
+ * 1-phase socket; a 1-phase input on a 3-phase socket works with an adapter (uses one phase).
+ */
+export function canSupply(socket: ConnectorSpec, input: ConnectorSpec): boolean {
+  return !(input.phases === 3 && socket.phases === 1);
+}
+
+/**
+ * Free output of a board for an input: the same socket type first, then a socket with the
+ * same phases and voltage, then any socket that can feed the input. Null if none can.
+ */
 export function pickOutput(
+  catalog: Catalog,
   distributor: Distributor,
   branches: readonly Branch[],
-  endConnector: Id | null,
+  endConnectorId: Id | null,
 ): DistributorOutput | null {
   const free = freeOutputs(distributor, branches);
-  return free.find((o) => o.socketConnectorId === endConnector) ?? free[0] ?? null;
+  const input = catalog.connectors.find((c) => c.id === endConnectorId);
+  if (!input) return free[0] ?? null;
+  const socketOf = (o: DistributorOutput) =>
+    catalog.connectors.find((c) => c.id === o.socketConnectorId);
+  const rank = (o: DistributorOutput): number => {
+    const socket = socketOf(o);
+    if (!socket || !canSupply(socket, input)) return Infinity;
+    if (socket.id === input.id) return 0;
+    if (socket.phases === input.phases && socket.voltage === input.voltage) return 1;
+    return 2;
+  };
+  let best: DistributorOutput | null = null;
+  let bestRank = Infinity;
+  for (const o of free) {
+    const r = rank(o);
+    if (r < bestRank) {
+      best = o;
+      bestRank = r;
+    }
+  }
+  return best;
 }
 
 export type ConnectResult =
@@ -87,6 +123,7 @@ export type ConnectResult =
 
 /** Check whether a branch from `start` to `end` may be drawn and resolve its start output. */
 export function resolveConnection(
+  catalog: Catalog,
   nodes: readonly PlanNode[],
   branches: readonly Branch[],
   startId: Id,
@@ -101,19 +138,29 @@ export function resolveConnection(
   if (branches.some((b) => b.to.nodeId === end.id)) return { ok: false, problem: 'input-taken' };
   if (isReachable(branches, end.id, start.id)) return { ok: false, problem: 'cycle' };
 
+  const inputId = endConnectorId(end);
+  const input = catalog.connectors.find((c) => c.id === inputId);
+  const feeds = (socketId: Id | null) => {
+    const socket = catalog.connectors.find((c) => c.id === socketId);
+    return !socket || !input || canSupply(socket, input);
+  };
+
   if (start.kind === 'source') {
     if (branches.some((b) => b.from.nodeId === start.id)) {
       return { ok: false, problem: 'output-taken' };
     }
+    if (!feeds(start.connectorId)) return { ok: false, problem: 'phase-mismatch' };
     return { ok: true, from: { nodeId: start.id } };
   }
   if (outputId !== undefined) {
     const taken = branches.some((b) => b.from.nodeId === start.id && b.from.outputId === outputId);
     if (taken) return { ok: false, problem: 'output-taken' };
+    if (!feeds(startConnectorId(start, outputId))) return { ok: false, problem: 'phase-mismatch' };
     return { ok: true, from: { nodeId: start.id, outputId } };
   }
-  const output = pickOutput(start, branches, endConnectorId(end));
-  if (!output) return { ok: false, problem: 'no-free-output' };
+  if (freeOutputs(start, branches).length === 0) return { ok: false, problem: 'no-free-output' };
+  const output = pickOutput(catalog, start, branches, inputId);
+  if (!output) return { ok: false, problem: 'no-three-phase-output' };
   return { ok: true, from: { nodeId: start.id, outputId: output.id } };
 }
 

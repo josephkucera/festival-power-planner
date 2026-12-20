@@ -115,6 +115,9 @@ const CONNECT_PROBLEMS: Record<ConnectProblem, string> = {
   'input-taken': 'Tento prvek už je připojený jiným kabelem.',
   'no-free-output': 'Rozvaděč nemá volný výstup. Přidejte výstup v panelu rozvaděče.',
   'output-taken': 'Z tohoto zdroje už vede kabel.',
+  'phase-mismatch': 'Třífázový spotřebič nebo rozvaděč nelze napájet z jednofázové zásuvky.',
+  'no-three-phase-output':
+    'Rozvaděč nemá volný třífázový výstup. Přidejte ho v panelu rozvaděče nebo změňte zásuvku některého výstupu.',
   cycle: 'Takové zapojení by vytvořilo smyčku.',
 };
 
@@ -125,6 +128,7 @@ const SEVERITY_COLORS = { error: '#e03131', warning: '#f08c00' } as const;
 const BRANCH_COLOR_CODES = new Set<Issue['code']>([
   'branch-overload',
   'branch-near-limit',
+  'phase-mismatch',
   'breaker-above-cable',
   'cable-too-long',
   'pieces-too-short',
@@ -398,7 +402,13 @@ export function App() {
       return;
     }
     if (nodeId === branchDraft.startId) return;
-    const result = resolveConnection(state.nodes, state.branches, branchDraft.startId, nodeId);
+    const result = resolveConnection(
+      catalog,
+      state.nodes,
+      state.branches,
+      branchDraft.startId,
+      nodeId,
+    );
     if (!result.ok) {
       setNotice(CONNECT_PROBLEMS[result.problem]);
       return;

@@ -26,7 +26,7 @@ function board(id: string, sockets: string[], position = at(100, 0)): Distributo
 function wire(nodes: PlanNode[], pairs: [string, string, string?][]): Branch[] {
   const branches: Branch[] = [];
   for (const [from, to, outputId] of pairs) {
-    const r = resolveConnection(nodes, branches, from, to, outputId);
+    const r = resolveConnection(catalog, nodes, branches, from, to, outputId);
     if (!r.ok) throw new Error(`${from}->${to}: ${r.problem}`);
     branches.push(
       createBranch(catalog, nodes, { id: `${from}-${to}`, from: r.from, toNodeId: to, route: [] }),
@@ -164,6 +164,32 @@ describe('analyzeNetwork – problems', () => {
     ).issues.map((i) => i.code);
     expect(codes).toContain('breaker-above-cable');
     expect(codes).toContain('connector-mismatch');
+  });
+
+  it('reports a 3-phase consumer on a 1-phase socket as an error', () => {
+    const r = board('R', ['schuko-230-16']);
+    const machine = createConsumerFromType(catalog, type('esp', 'cee-400-16', 5000), {
+      id: 'M',
+      name: 'M',
+      position: at(200, 0),
+    });
+    const nodes: PlanNode[] = [source, r, machine];
+    const [feed] = wire(nodes, [['P', 'R']]);
+    if (!feed) throw new Error();
+    // E.g. the output socket was changed to Schuko after the cable was drawn.
+    const forced = createBranch(catalog, nodes, {
+      id: 'R-M',
+      from: { nodeId: 'R', outputId: 'R-o0' },
+      toNodeId: 'M',
+      route: [],
+    });
+    const issues = analyzeNetwork(catalog, nodes, [feed, forced], null).issues;
+    expect(issues).toContainEqual(
+      expect.objectContaining({ code: 'phase-mismatch', severity: 'error', branchId: 'R-M' }),
+    );
+    expect(issues.filter((i) => i.branchId === 'R-M').map((i) => i.code)).not.toContain(
+      'connector-mismatch',
+    );
   });
 
   it('reports unconnected and unsupplied elements', () => {

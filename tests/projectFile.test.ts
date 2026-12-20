@@ -39,7 +39,7 @@ function sampleState(): PlanState {
   });
   state = planReducer(state, { type: 'nodeAdded', node: source });
   state = planReducer(state, { type: 'nodeAdded', node: consumer });
-  const r = resolveConnection(state.nodes, [], 'P', 'C');
+  const r = resolveConnection(catalog, state.nodes, [], 'P', 'C');
   if (!r.ok) throw new Error();
   const branch = createBranch(catalog, state.nodes, {
     id: 'B',

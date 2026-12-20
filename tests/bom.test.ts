@@ -42,7 +42,7 @@ function wire(): Branch[] {
     ['R', 'K2'],
     ['R', 'K3'],
   ] as const) {
-    const r = resolveConnection(nodes, branches, from, to);
+    const r = resolveConnection(catalog, nodes, branches, from, to);
     if (!r.ok) throw new Error(r.problem);
     branches.push(
       createBranch(catalog, nodes, { id: `${from}-${to}`, from: r.from, toNodeId: to, route: [] }),

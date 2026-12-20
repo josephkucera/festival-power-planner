@@ -43,7 +43,7 @@ function connect(
   endId: string,
   route = [] as Branch['route'],
 ) {
-  const r = resolveConnection(nodes, branches, startId, endId);
+  const r = resolveConnection(catalog, nodes, branches, startId, endId);
   if (!r.ok) throw new Error(r.problem);
   return createBranch(catalog, nodes, { id: newId(), from: r.from, toNodeId: endId, route });
 }
@@ -85,7 +85,7 @@ describe('resolveConnection', () => {
     const toKettle = connect([feed], 'rb', 'c1');
     const branches = [feed, toKettle];
     const problem = (s: string, e: string, out?: string) => {
-      const r = resolveConnection(nodes, branches, s, e, out);
+      const r = resolveConnection(catalog, nodes, branches, s, e, out);
       return r.ok ? null : r.problem;
     };
     expect(problem('c1', 'rb')).toBe('invalid-start');
@@ -103,16 +103,80 @@ describe('resolveConnection', () => {
       newId,
     );
     const all = [...nodes, board2];
-    const r1 = resolveConnection(all, [], 'rb', 'rb2');
+    const r1 = resolveConnection(catalog, all, [], 'rb', 'rb2');
     if (!r1.ok) throw new Error();
     const b = createBranch(catalog, all, { id: 'x', from: r1.from, toNodeId: 'rb2', route: [] });
-    const back = resolveConnection(all, [b], 'rb2', 'rb');
+    const back = resolveConnection(catalog, all, [b], 'rb2', 'rb');
     expect(back).toEqual({ ok: false, problem: 'cycle' });
+  });
+
+  it('never feeds a 3-phase consumer from a 1-phase socket', () => {
+    // Default board: CEE 400 V 16 A + 3× Schuko. Three 3-phase coffee machines:
+    const machines = ['m1', 'm2', 'm3'].map((id, i) =>
+      createConsumerFromType(catalog, espresso, { id, name: id, position: at(300, i * 50) }),
+    );
+    const all = [...nodes, ...machines];
+    const first = resolveConnection(catalog, all, [feed], 'rb', 'm1');
+    if (!first.ok) throw new Error(first.problem);
+    expect(board.outputs.find((o) => o.id === first.from.outputId)?.socketConnectorId).toBe(
+      'cee-400-16',
+    );
+    const b1 = createBranch(catalog, all, {
+      id: 'b1',
+      from: first.from,
+      toNodeId: 'm1',
+      route: [],
+    });
+    expect(resolveConnection(catalog, all, [feed, b1], 'rb', 'm2')).toEqual({
+      ok: false,
+      problem: 'no-three-phase-output',
+    });
+    const schukoOutput = board.outputs.find((o) => o.socketConnectorId === 'schuko-230-16');
+    expect(resolveConnection(catalog, all, [feed, b1], 'rb', 'm2', schukoOutput?.id)).toEqual({
+      ok: false,
+      problem: 'phase-mismatch',
+    });
+  });
+
+  it('feeds a 1-phase consumer preferably from a 1-phase socket', () => {
+    const cee = board.outputs.find((o) => o.socketConnectorId === 'cee-400-16');
+    const schukoOnlyTaken = board.outputs
+      .filter((o) => o.socketConnectorId === 'schuko-230-16')
+      .map((o, i) =>
+        createBranch(catalog, nodes, {
+          id: `s${i}`,
+          from: { nodeId: 'rb', outputId: o.id },
+          toNodeId: 'c1',
+          route: [],
+        }),
+      );
+    // With all Schuko outputs taken, a kettle may still use the 3-phase socket (adapter).
+    const kettle2 = createConsumerFromType(catalog, kettle, {
+      id: 'k2',
+      name: 'K2',
+      position: at(0, 0),
+    });
+    const r = resolveConnection(
+      catalog,
+      [...nodes, kettle2],
+      [feed, ...schukoOnlyTaken],
+      'rb',
+      'k2',
+    );
+    expect(r).toEqual({ ok: true, from: { nodeId: 'rb', outputId: cee?.id } });
+  });
+
+  it('rejects a 1-phase source for a 3-phase board', () => {
+    const small = { ...source, id: 's1', connectorId: 'schuko-230-16', phases: 1 as const };
+    expect(resolveConnection(catalog, [small, board], [], 's1', 'rb')).toEqual({
+      ok: false,
+      problem: 'phase-mismatch',
+    });
   });
 
   it('reports a board without free outputs', () => {
     const empty = { ...board, outputs: [] };
-    expect(resolveConnection([source, empty, c1], [], 'rb', 'c1')).toEqual({
+    expect(resolveConnection(catalog, [source, empty, c1], [], 'rb', 'c1')).toEqual({
       ok: false,
       problem: 'no-free-output',
     });

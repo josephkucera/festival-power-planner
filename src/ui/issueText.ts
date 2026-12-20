@@ -14,6 +14,8 @@ export function issueMessage(issue: Issue, subject: string): string {
       return `${subject}: zatížení ${pct(v.utilization)} limitu (${a(v.current)} z ${a(v.limit)}).`;
     case 'breaker-above-cable':
       return `${subject}: jistič ${a(v.breaker)} je silnější než nosnost kabelu ${a(v.ampacity)} – kabel není chráněn.`;
+    case 'phase-mismatch':
+      return `${subject}: třífázový odběr nelze napájet z jednofázové zásuvky – použijte třífázový výstup.`;
     case 'connector-mismatch':
       return `${subject}: konektory na koncích se liší, je potřeba adaptér.`;
     case 'cable-too-long':

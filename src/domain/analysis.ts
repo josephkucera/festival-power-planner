@@ -1,4 +1,4 @@
-import { branchCables } from './branches';
+import { branchCables, canSupply } from './branches';
 import type { Catalog } from './catalog';
 import { findCableType, findConnector } from './catalog';
 import { phaseImbalance, type PhaseLoads } from './current';
@@ -52,6 +52,7 @@ export type IssueCode =
   | 'branch-near-limit'
   | 'breaker-above-cable'
   | 'connector-mismatch'
+  | 'phase-mismatch'
   | 'cable-too-long'
   | 'pieces-too-short'
   | 'voltage-drop'
@@ -299,7 +300,9 @@ export function analyzeNetwork(
         values: { breaker, ampacity: cable.ampacity },
       });
     }
-    if (from.id !== to.id) issues.push({ severity: 'warning', code: 'connector-mismatch', ...b });
+    if (!canSupply(from, to)) issues.push({ severity: 'error', code: 'phase-mismatch', ...b });
+    else if (from.id !== to.id)
+      issues.push({ severity: 'warning', code: 'connector-mismatch', ...b });
     if (cables && !cables.selection.ok) {
       issues.push({
         severity: 'error',
