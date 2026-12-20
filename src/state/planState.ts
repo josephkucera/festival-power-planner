@@ -52,7 +52,9 @@ export type PlanAction =
   | { type: 'consumerTypeUpdated'; consumerType: ConsumerType; catalog: Catalog }
   | { type: 'branchAdded'; branch: Branch }
   | { type: 'branchUpdated'; branch: Branch }
-  | { type: 'branchRemoved'; id: Id };
+  | { type: 'branchRemoved'; id: Id }
+  /** Replace everything with a loaded project. */
+  | { type: 'projectLoaded'; state: PlanState };
 
 export const initialPlanState: PlanState = {
   floorPlan: null,
@@ -99,6 +101,8 @@ function reduce(state: PlanState, action: PlanAction): PlanState {
         ...state,
         nodes: state.nodes.map((n) => (n.id === action.node.id ? action.node : n)),
       };
+    case 'projectLoaded':
+      return action.state;
     case 'branchAdded':
       return { ...state, branches: [...state.branches, action.branch] };
     case 'branchUpdated':
