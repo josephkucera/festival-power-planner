@@ -31,6 +31,7 @@ describe('planReducer', () => {
       scale: null,
       cropRegions: [],
       nodes: [],
+      branches: [],
     });
   });
 

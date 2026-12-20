@@ -15,3 +15,19 @@ const numberFormat = (digits: number) =>
 export function formatNumber(value: number, digits = 2): string {
   return numberFormat(digits).format(value);
 }
+
+/** Parse cable pieces typed as "10+5", "10 + 5" or "25; 10" into lengths in m. */
+export function parsePieces(input: string): number[] | null {
+  const parts = input
+    .split(/[+;]/)
+    .map((p) => p.trim())
+    .filter((p) => p !== '');
+  if (parts.length === 0) return null;
+  const values = parts.map(parsePositiveNumber);
+  return values.every((v): v is number => v !== null) ? values : null;
+}
+
+/** "25 + 10 m" */
+export function formatPieces(pieces: readonly number[]): string {
+  return `${pieces.map((p) => formatNumber(p)).join(' + ')} m`;
+}

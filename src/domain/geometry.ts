@@ -76,3 +76,44 @@ export function rectContains(rect: Rect, p: Point): boolean {
     p.x >= rect.x && p.x <= rect.x + rect.width && p.y >= rect.y && p.y <= rect.y + rect.height
   );
 }
+
+/** Distance from point p to segment a–b. */
+export function distanceToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/** Index i of the polyline segment (points[i]–points[i+1]) closest to p; -1 if none. */
+export function nearestSegmentIndex(points: readonly Point[], p: Point): number {
+  let best = -1;
+  let bestDistance = Infinity;
+  points.forEach((b, i) => {
+    const a = points[i - 1];
+    if (!a) return;
+    const d = distanceToSegment(p, a, b);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = i - 1;
+    }
+  });
+  return best;
+}
+
+/** Point in the middle of the longest segment (a good place for a label). */
+export function longestSegmentMidpoint(points: readonly Point[]): Point | null {
+  let best: Point | null = null;
+  let bestLength = -1;
+  points.forEach((b, i) => {
+    const a = points[i - 1];
+    if (!a) return;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length > bestLength) {
+      bestLength = length;
+      best = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+  });
+  return best;
+}

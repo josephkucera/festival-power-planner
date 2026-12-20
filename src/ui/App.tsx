@@ -2,12 +2,20 @@ import { useCallback, useEffect, useReducer, useRef, useState, type ChangeEvent 
 import type { Rect } from '../domain/geometry';
 import { defaultCatalog } from '../catalog';
 import {
+  branchCables,
+  branchPolyline,
+  createBranch,
+  resolveConnection,
+  type ConnectProblem,
+} from '../domain/branches';
+import { findConnector } from '../domain/catalog';
+import {
   applyConsumerType,
   countTypeUsage,
   createConsumerFromType,
   typeDraftFromConsumer,
 } from '../domain/consumerTypes';
-import type { Consumer, ConsumerType, Id, PlanNode, Point } from '../domain/model';
+import type { Branch, Consumer, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 import { createDistributor, createSource, nextNodeName } from '../domain/nodes';
 import { useConsumerLibrary } from '../state/consumerLibrary';
 import { initialPlanState, planReducer } from '../state/planState';
@@ -16,7 +24,9 @@ import { DEFAULT_CONSUMER_ICON } from './consumerIcons';
 import { ConsumerTypeDialog } from './ConsumerTypeDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { ConsumerLibrary } from './panel/ConsumerLibrary';
+import type { BranchView } from './canvas/BranchShape';
 import { PlanCanvas } from './canvas/PlanCanvas';
+import { BranchPanel } from './panel/BranchPanel';
 import { NODE_COLORS, NODE_KIND_LABELS } from './nodeStyle';
 import { PropertiesPanel } from './panel/PropertiesPanel';
 import { isPlaceTool, type PlaceTool, type Tool } from './tools';
@@ -29,7 +39,7 @@ import {
   type PdfSource,
 } from './floorPlan/loadFloorPlan';
 import { PagePickerDialog } from './PagePickerDialog';
-import { formatNumber } from './format';
+import { formatNumber, formatPieces } from './format';
 import './app.css';
 
 const catalog = defaultCatalog;
@@ -62,6 +72,39 @@ function createNode(
         ? createConsumerFromType(catalog, consumerType, params(consumerType.name))
         : null;
   }
+}
+
+const CONNECT_PROBLEMS: Record<ConnectProblem, string> = {
+  'invalid-start': 'Kabel musí začínat u přípojky nebo rozvaděče.',
+  'invalid-end': 'Kabel musí končit u rozvaděče nebo spotřebiče.',
+  'same-node': 'Kabel nemůže začínat i končit u stejného prvku.',
+  'input-taken': 'Tento prvek už je připojený jiným kabelem.',
+  'no-free-output': 'Rozvaděč nemá volný výstup. Přidejte výstup v panelu rozvaděče.',
+  'output-taken': 'Z tohoto zdroje už vede kabel.',
+  cycle: 'Takové zapojení by vytvořilo smyčku.',
+};
+
+const BRANCH_COLOR_1F = '#e8590c';
+const BRANCH_COLOR_3F = '#5f3dc4';
+
+function branchView(branch: Branch, nodes: PlanNode[], scale: Scale | null): BranchView | null {
+  const points = branchPolyline(branch, nodes);
+  if (!points) return null;
+  const threePhase = findConnector(catalog, branch.fromConnectorId).phases === 3;
+  const cables = branchCables(catalog, branch, nodes, scale);
+  let label = '';
+  if (cables) {
+    const pieces = cables.selection.ok ? formatPieces(cables.selection.pieces) : 'nestačí';
+    label = `${formatNumber(cables.routeLength, 1)} m → ${pieces}`;
+  }
+  return {
+    id: branch.id,
+    points,
+    label,
+    color: threePhase ? BRANCH_COLOR_3F : BRANCH_COLOR_1F,
+    width: threePhase ? 4 : 3,
+    joined: cables?.selection.ok === true && cables.selection.pieces.length > 1,
+  };
 }
 
 function newConsumerType(): ConsumerType {
@@ -107,7 +150,30 @@ export function App() {
     mode: 'new' | 'edit' | 'derive';
     consumer?: Consumer;
   } | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ nodeId: Id; at: Point } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    kind: 'node' | 'branch';
+    id: Id;
+    at: Point;
+  } | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = useState<Id | null>(null);
+  const selectedBranch = state.branches.find((b) => b.id === selectedBranchId) ?? null;
+  /** Branch being drawn with the cable tool. */
+  const [branchDraft, setBranchDraft] = useState<{ startId: Id; route: Point[] } | null>(null);
+  /** Short message about the last canvas action (e.g. why a cable cannot be connected). */
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const selectNode = useCallback((id: Id | null) => {
+    setSelectedNodeId(id);
+    setSelectedBranchId(null);
+  }, []);
+  const selectBranch = useCallback((id: Id | null) => {
+    setSelectedBranchId(id);
+    setSelectedNodeId(null);
+  }, []);
+  const deleteBranch = useCallback((id: Id) => {
+    dispatch({ type: 'branchRemoved', id });
+    setSelectedBranchId(null);
+  }, []);
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
   const deriveTypeFor = (consumer: Consumer) =>
@@ -151,16 +217,27 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, select, textarea, .dialog')) return;
+      if (branchDraft) {
+        if (e.key === 'Escape') setBranchDraft(null);
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault();
+          setBranchDraft({ ...branchDraft, route: branchDraft.route.slice(0, -1) });
+        }
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
         e.preventDefault();
         deleteNode(selectedNodeId);
-      } else if (e.key === 'Escape' && isPlaceTool(tool)) {
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBranchId) {
+        e.preventDefault();
+        deleteBranch(selectedBranchId);
+      } else if (e.key === 'Escape' && (isPlaceTool(tool) || tool === 'branch')) {
         setToolState('pan');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedNodeId, tool, deleteNode]);
+  }, [selectedNodeId, selectedBranchId, branchDraft, tool, deleteNode, deleteBranch]);
 
   // Release the PDF document when it is replaced or the app unmounts.
   useEffect(() => {
@@ -172,10 +249,58 @@ export function App() {
     if (tool === 'crop' && next !== 'crop' && state.cropRegions.length > 0) {
       setFitRequest((n) => n + 1);
     }
+    if (next !== 'branch') setBranchDraft(null);
+    setNotice(null);
     setToolState(next);
   };
 
-  const contextMenuItems = (nodeId: Id): MenuItem[] => {
+  const handleBranchNode = (nodeId: Id) => {
+    setNotice(null);
+    const node = state.nodes.find((n) => n.id === nodeId);
+    if (!node) return;
+    if (!branchDraft) {
+      if (node.kind === 'consumer') {
+        setNotice(CONNECT_PROBLEMS['invalid-start']);
+        return;
+      }
+      setBranchDraft({ startId: nodeId, route: [] });
+      return;
+    }
+    if (nodeId === branchDraft.startId) return;
+    const result = resolveConnection(state.nodes, state.branches, branchDraft.startId, nodeId);
+    if (!result.ok) {
+      setNotice(CONNECT_PROBLEMS[result.problem]);
+      return;
+    }
+    const branch = createBranch(catalog, state.nodes, {
+      id: newId(),
+      from: result.from,
+      toNodeId: nodeId,
+      route: branchDraft.route,
+    });
+    dispatch({ type: 'branchAdded', branch });
+    setBranchDraft(null);
+    selectBranch(branch.id);
+  };
+
+  const handlePlanClick = (position: Point) => {
+    if (tool === 'branch') {
+      if (branchDraft) setBranchDraft({ ...branchDraft, route: [...branchDraft.route, position] });
+      else selectNode(null);
+      return;
+    }
+    const kind = PLACE_TOOLS.find((p) => p.tool === tool)?.kind;
+    if (!kind) return;
+    const node = createNode(kind, position, state.nodes, placingType);
+    if (!node) return;
+    dispatch({ type: 'nodeAdded', node });
+    selectNode(node.id);
+  };
+
+  const contextMenuItems = (kind: 'node' | 'branch', nodeId: Id): MenuItem[] => {
+    if (kind === 'branch') {
+      return [{ label: 'Smazat kabel', danger: true, onSelect: () => deleteBranch(nodeId) }];
+    }
     const node = state.nodes.find((n) => n.id === nodeId);
     if (!node) return [];
     const items: MenuItem[] = [];
@@ -221,7 +346,8 @@ export function App() {
     run(async () => {
       const floorPlan = await loadPdfPageFloorPlan(source, pageNumber);
       dispatch({ type: 'floorPlanLoaded', floorPlan });
-      setSelectedNodeId(null);
+      selectNode(null);
+      setBranchDraft(null);
       setPdf(source);
       setToolState('calibrate');
     });
@@ -234,7 +360,8 @@ export function App() {
       assertSupported(file);
       if (!isPdf(file)) {
         dispatch({ type: 'floorPlanLoaded', floorPlan: await loadImageFloorPlan(file) });
-        setSelectedNodeId(null);
+        selectNode(null);
+        setBranchDraft(null);
         setPdf(null);
         setToolState('calibrate');
         return;
@@ -273,6 +400,9 @@ export function App() {
   );
 
   const { floorPlan, scale, calibration, cropRegions } = state;
+  const branchViews = state.branches
+    .map((b) => branchView(b, state.nodes, scale))
+    .filter((v): v is BranchView => v !== null);
 
   return (
     <div className="app">
@@ -332,6 +462,14 @@ export function App() {
             </button>
           ))}
         </div>
+        <button
+          className={tool === 'branch' ? 'active' : ''}
+          onClick={() => setTool('branch')}
+          disabled={!floorPlan}
+          title="Nakreslit kabel mezi prvky"
+        >
+          Kabel
+        </button>
         {cropRegions.length > 0 && (
           <button onClick={() => dispatch({ type: 'cropCleared' })}>Zobrazit celý půdorys</button>
         )}
@@ -366,6 +504,18 @@ export function App() {
                 Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
               </div>
             )}
+            {notice && (
+              <div className="banner banner-error" role="alert">
+                {notice}
+              </div>
+            )}
+            {floorPlan && tool === 'branch' && (
+              <div className="banner banner-info">
+                {branchDraft
+                  ? 'Klikáním do půdorysu přidáváte lomové body, kliknutím na cílový prvek kabel dokončíte. Backspace odebere bod, Esc zruší.'
+                  : 'Klikněte na přípojku nebo rozvaděč, odkud kabel vede.'}
+              </div>
+            )}
             {floorPlan && isPlaceTool(tool) && (
               <div className="banner banner-info">
                 {tool === 'place-consumer' && placingType
@@ -386,54 +536,82 @@ export function App() {
             nodes={state.nodes}
             nodeLabel={nodeLabel}
             selectedNodeId={selectedNodeId}
-            onSelectNode={setSelectedNodeId}
-            onPlace={(position) => {
-              const kind = PLACE_TOOLS.find((p) => p.tool === tool)?.kind;
-              if (!kind) return;
-              const node = createNode(kind, position, state.nodes, placingType);
-              if (!node) return;
-              dispatch({ type: 'nodeAdded', node });
-              setSelectedNodeId(node.id);
+            onSelectNode={selectNode}
+            onPlanClick={handlePlanClick}
+            onBranchNode={handleBranchNode}
+            branches={branchViews}
+            selectedBranchId={selectedBranchId}
+            onSelectBranch={selectBranch}
+            onBranchRouteChange={(id, route) => {
+              const branch = state.branches.find((b) => b.id === id);
+              if (branch) dispatch({ type: 'branchUpdated', branch: { ...branch, route } });
             }}
+            onBranchContextMenu={(id, at) => {
+              selectBranch(id);
+              setContextMenu({ kind: 'branch', id, at });
+            }}
+            branchDraft={
+              branchDraft
+                ? {
+                    start: state.nodes.find((n) => n.id === branchDraft.startId)?.position ?? {
+                      x: 0,
+                      y: 0,
+                    },
+                    route: branchDraft.route,
+                  }
+                : null
+            }
             onMoveNode={(id, position) => {
               const node = state.nodes.find((n) => n.id === id);
               if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
             }}
             onNodeContextMenu={(nodeId, at) => {
-              setSelectedNodeId(nodeId);
-              setContextMenu({ nodeId, at });
+              selectNode(nodeId);
+              setContextMenu({ kind: 'node', id: nodeId, at });
             }}
             fitRequest={fitRequest}
             onZoomChange={setZoom}
           />
         </div>
         {/* Always rendered so the canvas width does not change when a plan loads. */}
-        <PropertiesPanel
-          catalog={catalog}
-          node={selectedNode}
-          nodes={state.nodes}
-          onChange={(node) => dispatch({ type: 'nodeUpdated', node })}
-          onDelete={(node) => deleteNode(node.id)}
-          newId={newId}
-          consumerTypes={library.types}
-          onEditType={(type) => setEditingType({ type, mode: 'edit' })}
-          onDeriveType={deriveTypeFor}
-          library={
-            <ConsumerLibrary
-              catalog={catalog}
-              types={library.types}
-              placingTypeId={tool === 'place-consumer' ? (placingType?.id ?? null) : null}
-              usage={(id) => countTypeUsage(state.nodes, id)}
-              onPlace={(type) => {
-                setPlacingTypeId(type.id);
-                if (floorPlan) setTool('place-consumer');
-              }}
-              onEdit={(type) => setEditingType({ type, mode: 'edit' })}
-              onDelete={deleteConsumerType}
-              onCreate={() => setEditingType({ type: newConsumerType(), mode: 'new' })}
-            />
-          }
-        />
+        {selectedBranch ? (
+          <BranchPanel
+            catalog={catalog}
+            branch={selectedBranch}
+            nodes={state.nodes}
+            branches={state.branches}
+            scale={scale}
+            onChange={(branch) => dispatch({ type: 'branchUpdated', branch })}
+            onDelete={(branch) => deleteBranch(branch.id)}
+          />
+        ) : (
+          <PropertiesPanel
+            catalog={catalog}
+            node={selectedNode}
+            nodes={state.nodes}
+            onChange={(node) => dispatch({ type: 'nodeUpdated', node })}
+            onDelete={(node) => deleteNode(node.id)}
+            newId={newId}
+            consumerTypes={library.types}
+            onEditType={(type) => setEditingType({ type, mode: 'edit' })}
+            onDeriveType={deriveTypeFor}
+            library={
+              <ConsumerLibrary
+                catalog={catalog}
+                types={library.types}
+                placingTypeId={tool === 'place-consumer' ? (placingType?.id ?? null) : null}
+                usage={(id) => countTypeUsage(state.nodes, id)}
+                onPlace={(type) => {
+                  setPlacingTypeId(type.id);
+                  if (floorPlan) setTool('place-consumer');
+                }}
+                onEdit={(type) => setEditingType({ type, mode: 'edit' })}
+                onDelete={deleteConsumerType}
+                onCreate={() => setEditingType({ type: newConsumerType(), mode: 'new' })}
+              />
+            }
+          />
+        )}
       </main>
 
       <footer className="statusbar">
@@ -470,7 +648,7 @@ export function App() {
       {contextMenu && (
         <ContextMenu
           at={contextMenu.at}
-          items={contextMenuItems(contextMenu.nodeId)}
+          items={contextMenuItems(contextMenu.kind, contextMenu.id)}
           onClose={closeContextMenu}
         />
       )}

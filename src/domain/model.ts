@@ -116,7 +116,10 @@ export interface Branch {
   id: Id;
   from: BranchStart;
   to: BranchEnd;
-  /** Polyline over the floor plan, in pixels. */
+  /**
+   * Intermediate waypoints over the floor plan, in pixels. The full polyline runs from the
+   * start node through these points to the end node, so it follows nodes when they move.
+   */
   route: Point[];
   /** Cable type; references the catalog. */
   cableTypeId: Id;

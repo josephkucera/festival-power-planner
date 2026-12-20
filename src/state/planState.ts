@@ -1,7 +1,8 @@
 import { clipRect, scaleFromCalibration, type Rect } from '../domain/geometry';
 import type { Catalog } from '../domain/catalog';
+import { reconcileBranches } from '../domain/branches';
 import { syncConsumersWithType } from '../domain/consumerTypes';
-import type { ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
+import type { Branch, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 
 export interface FloorPlan {
   /** Image data URL (PDF pages are rasterized to PNG). */
@@ -33,6 +34,8 @@ export interface PlanState {
   cropRegions: Rect[];
   /** Placed sources, distribution boards and consumers (positions in plan pixels). */
   nodes: PlanNode[];
+  /** Cables between nodes. */
+  branches: Branch[];
 }
 
 export type PlanAction =
@@ -46,7 +49,10 @@ export type PlanAction =
   | { type: 'nodeUpdated'; node: PlanNode }
   | { type: 'nodeRemoved'; id: Id }
   /** A library type was edited: update all its instances. */
-  | { type: 'consumerTypeUpdated'; consumerType: ConsumerType; catalog: Catalog };
+  | { type: 'consumerTypeUpdated'; consumerType: ConsumerType; catalog: Catalog }
+  | { type: 'branchAdded'; branch: Branch }
+  | { type: 'branchUpdated'; branch: Branch }
+  | { type: 'branchRemoved'; id: Id };
 
 export const initialPlanState: PlanState = {
   floorPlan: null,
@@ -54,9 +60,10 @@ export const initialPlanState: PlanState = {
   scale: null,
   cropRegions: [],
   nodes: [],
+  branches: [],
 };
 
-export function planReducer(state: PlanState, action: PlanAction): PlanState {
+function reduce(state: PlanState, action: PlanAction): PlanState {
   switch (action.type) {
     case 'floorPlanLoaded':
       // Every uploaded floor plan (or PDF page) starts a new project.
@@ -92,6 +99,15 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
         ...state,
         nodes: state.nodes.map((n) => (n.id === action.node.id ? action.node : n)),
       };
+    case 'branchAdded':
+      return { ...state, branches: [...state.branches, action.branch] };
+    case 'branchUpdated':
+      return {
+        ...state,
+        branches: state.branches.map((b) => (b.id === action.branch.id ? action.branch : b)),
+      };
+    case 'branchRemoved':
+      return { ...state, branches: state.branches.filter((b) => b.id !== action.id) };
     case 'nodeRemoved':
       return { ...state, nodes: state.nodes.filter((n) => n.id !== action.id) };
     case 'consumerTypeUpdated':
@@ -100,4 +116,13 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
         nodes: syncConsumersWithType(action.catalog, state.nodes, action.consumerType),
       };
   }
+}
+
+export function planReducer(state: PlanState, action: PlanAction): PlanState {
+  const next = reduce(state, action);
+  // Branches must follow node changes: removed nodes/outputs and changed connectors.
+  if (next.nodes !== state.nodes) {
+    return { ...next, branches: reconcileBranches(next.nodes, next.branches) };
+  }
+  return next;
 }

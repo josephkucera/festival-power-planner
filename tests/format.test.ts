@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePositiveNumber } from '../src/ui/format';
+import { parsePieces, parsePositiveNumber } from '../src/ui/format';
 
 describe('parsePositiveNumber', () => {
   it('accepts decimal comma and point', () => {
@@ -12,6 +12,19 @@ describe('parsePositiveNumber', () => {
   it('rejects invalid or non-positive input', () => {
     for (const input of ['', 'abc', '0', '-3', '1,2,3', '12m']) {
       expect(parsePositiveNumber(input)).toBeNull();
+    }
+  });
+});
+
+describe('parsePieces', () => {
+  it('parses piece lists', () => {
+    expect(parsePieces('10+5')).toEqual([10, 5]);
+    expect(parsePieces(' 25 ; 10,5 ')).toEqual([25, 10.5]);
+  });
+
+  it('rejects invalid lists', () => {
+    for (const input of ['', '+', '10+x', '10+-5']) {
+      expect(parsePieces(input)).toBeNull();
     }
   });
 });
