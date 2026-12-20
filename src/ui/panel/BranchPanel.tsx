@@ -18,6 +18,8 @@ interface Props {
   issues: string[];
   onChange: (branch: Branch) => void;
   onDelete: (branch: Branch) => void;
+  /** Route the cable around walls; absent when walls are not analysed yet. */
+  onRouteAround?: (() => void) | undefined;
 }
 
 const LIMITED_BY = { breaker: 'jistič', cable: 'kabel', connector: 'konektor' } as const;
@@ -32,6 +34,7 @@ export function BranchPanel({
   issues,
   onChange,
   onDelete,
+  onRouteAround,
 }: Props) {
   const start = nodes.find((n) => n.id === branch.from.nodeId);
   const end = nodes.find((n) => n.id === branch.to.nodeId);
@@ -225,6 +228,11 @@ export function BranchPanel({
       )}
 
       <div className="panel-actions">
+        {onRouteAround && (
+          <button onClick={onRouteAround} title="Najde nejkratší trasu, která nevede přes zdi">
+            Vést kolem zdí
+          </button>
+        )}
         <button className="danger" onClick={() => onDelete(branch)}>
           Smazat kabel
         </button>

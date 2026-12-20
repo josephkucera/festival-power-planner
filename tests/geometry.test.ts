@@ -11,6 +11,7 @@ import {
   rectFromPoints,
   routeLengthMeters,
   scaleFromCalibration,
+  snapAngle,
 } from '../src/domain/geometry';
 
 describe('geometry', () => {
@@ -133,5 +134,15 @@ describe('polyline helpers', () => {
   it('places a label on the longest segment', () => {
     expect(longestSegmentMidpoint(line)).toEqual({ x: 100, y: 150 });
     expect(longestSegmentMidpoint([])).toBeNull();
+  });
+});
+
+describe('snapAngle', () => {
+  it('snaps a direction to multiples of 45°', () => {
+    const p = snapAngle({ x: 0, y: 0 }, { x: 10, y: 1 });
+    expect(p.x).toBeCloseTo(Math.hypot(10, 1));
+    expect(p.y).toBeCloseTo(0);
+    const d = snapAngle({ x: 0, y: 0 }, { x: 10, y: 9 });
+    expect(d.x).toBeCloseTo(d.y);
   });
 });

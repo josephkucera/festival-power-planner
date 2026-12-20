@@ -4,6 +4,7 @@ import { reconcileBranches } from '../domain/branches';
 import { syncConsumersWithType } from '../domain/consumerTypes';
 import type { Branch, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 import { withHistory } from './history';
+import { DEFAULT_ROUTING, type RoutingSettings } from '../domain/routing';
 
 export interface FloorPlan {
   /** Image data URL (PDF pages are rasterized to PNG). */
@@ -42,6 +43,8 @@ export interface PlanState {
   nodes: PlanNode[];
   /** Cables between nodes. */
   branches: Branch[];
+  /** Wall detection and cable routing settings, hand-drawn walls and passages. */
+  routing: RoutingSettings;
 }
 
 export type PlanAction =
@@ -59,6 +62,13 @@ export type PlanAction =
   | { type: 'branchAdded'; branch: Branch }
   | { type: 'branchUpdated'; branch: Branch }
   | { type: 'branchRemoved'; id: Id }
+  /** New routes for several branches at once (one undo step). */
+  | { type: 'branchRoutesSet'; routes: { id: Id; route: Point[] }[] }
+  | { type: 'routingChanged'; patch: Partial<Omit<RoutingSettings, 'walls' | 'passages'>> }
+  | { type: 'wallAdded'; wall: Point[] }
+  | { type: 'wallRemoved'; index: number }
+  | { type: 'passageAdded'; rect: Rect }
+  | { type: 'passageRemoved'; index: number }
   /** Replace everything with a loaded project. */
   | { type: 'projectLoaded'; state: PlanState };
 
@@ -69,6 +79,7 @@ export const initialPlanState: PlanState = {
   cropRegions: [],
   nodes: [],
   branches: [],
+  routing: DEFAULT_ROUTING,
 };
 
 function reduce(state: PlanState, action: PlanAction): PlanState {
@@ -120,6 +131,45 @@ function reduce(state: PlanState, action: PlanAction): PlanState {
       return { ...state, branches: state.branches.filter((b) => b.id !== action.id) };
     case 'nodeRemoved':
       return { ...state, nodes: state.nodes.filter((n) => n.id !== action.id) };
+    case 'branchRoutesSet': {
+      const routes = new Map(action.routes.map((r) => [r.id, r.route]));
+      return {
+        ...state,
+        branches: state.branches.map((b) => {
+          const route = routes.get(b.id);
+          return route ? { ...b, route } : b;
+        }),
+      };
+    }
+    case 'routingChanged':
+      return { ...state, routing: { ...state.routing, ...action.patch } };
+    case 'wallAdded':
+      if (action.wall.length < 2) return state;
+      return {
+        ...state,
+        routing: { ...state.routing, walls: [...state.routing.walls, action.wall] },
+      };
+    case 'wallRemoved':
+      return {
+        ...state,
+        routing: {
+          ...state.routing,
+          walls: state.routing.walls.filter((_, i) => i !== action.index),
+        },
+      };
+    case 'passageAdded':
+      return {
+        ...state,
+        routing: { ...state.routing, passages: [...state.routing.passages, action.rect] },
+      };
+    case 'passageRemoved':
+      return {
+        ...state,
+        routing: {
+          ...state.routing,
+          passages: state.routing.passages.filter((_, i) => i !== action.index),
+        },
+      };
     case 'consumerTypeUpdated':
       return {
         ...state,
@@ -147,6 +197,8 @@ export const planHistoryReducer = withHistory(planReducer, {
   coalesceKey: (a) => {
     if (a.type === 'nodeUpdated') return `node:${a.node.id}`;
     if (a.type === 'branchUpdated') return `branch:${a.branch.id}`;
+    // Dragging a sensitivity slider is one step.
+    if (a.type === 'routingChanged') return `routing:${Object.keys(a.patch).join(',')}`;
     return null;
   },
 });

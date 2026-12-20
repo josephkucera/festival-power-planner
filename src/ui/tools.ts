@@ -1,5 +1,8 @@
 export type PlaceTool = 'place-source' | 'place-distributor' | 'place-consumer';
-export type Tool = 'pan' | 'calibrate' | 'crop' | 'branch' | PlaceTool;
+export type Tool = 'pan' | 'calibrate' | 'crop' | 'walls' | 'branch' | PlaceTool;
+
+/** What the walls tool does on the plan: draw a wall line or drag a passage. */
+export type WallMode = 'wall' | 'passage';
 
 export function isPlaceTool(tool: Tool): tool is PlaceTool {
   return tool.startsWith('place-');

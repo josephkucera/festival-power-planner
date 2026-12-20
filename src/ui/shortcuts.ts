@@ -13,6 +13,7 @@ export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: 'H', action: 'Posun' },
   { keys: '1 / 2 / 3', action: 'Umístit přípojku / rozvaděč / spotřebič' },
   { keys: 'K', action: 'Kreslit kabel' },
+  { keys: 'Z', action: 'Zdi a průchody pro vedení kabelů' },
   { keys: 'F', action: 'Přizpůsobit zobrazení' },
   { keys: 'Kolečko myši', action: 'Přiblížit / oddálit' },
   { keys: 'Dvojklik na kabel', action: 'Přidat / odebrat lomový bod' },

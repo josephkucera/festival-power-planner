@@ -118,6 +118,30 @@ describe('project file', () => {
     expect(parsed.ok && parsed.state.branches).toEqual([]);
   });
 
+  it('keeps routing settings and fills them in for older files', () => {
+    const withWalls = {
+      ...file,
+      routing: {
+        ...file.routing,
+        walls: [
+          [
+            { x: 1, y: 2 },
+            { x: 3, y: 4 },
+          ],
+        ],
+        sensitivity: 0.7,
+      },
+    };
+    const parsed = parseProject(catalog, JSON.parse(JSON.stringify(withWalls)));
+    expect(parsed.ok && parsed.state.routing.walls).toHaveLength(1);
+    expect(parsed.ok && parsed.state.routing.sensitivity).toBe(0.7);
+    const old = parseProject(catalog, { ...file, routing: undefined });
+    expect(old.ok && old.state.routing.autoRoute).toBe(true);
+    expect(parseProject(catalog, { ...file, routing: { walls: 'x' } })).toMatchObject({
+      ok: false,
+    });
+  });
+
   it('builds a safe file name', () => {
     expect(projectFileName(state, new Date('2026-12-20T10:00:00Z'))).toBe(
       'hala-a-2026-12-20.fpp.json',

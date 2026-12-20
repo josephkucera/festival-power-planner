@@ -127,3 +127,12 @@ export function longestSegmentLabel(
   });
   return best;
 }
+
+/** `p` moved so that the direction a→p is a multiple of `stepDeg` (keeps the distance). */
+export function snapAngle(a: Point, p: Point, stepDeg = 45): Point {
+  const length = Math.hypot(p.x - a.x, p.y - a.y);
+  if (length === 0) return p;
+  const step = (stepDeg * Math.PI) / 180;
+  const angle = Math.round(Math.atan2(p.y - a.y, p.x - a.x) / step) * step;
+  return { x: a.x + length * Math.cos(angle), y: a.y + length * Math.sin(angle) };
+}

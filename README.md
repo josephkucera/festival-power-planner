@@ -12,6 +12,8 @@ rozvaděče, spotřebiče, kabelové větve, kontrola zatížení a seznam potř
 - nahrání půdorysu (obrázek nebo PDF, výběr stránky, výřez oblastí) a kalibrace měřítka,
 - rozmístění přípojek, rozvaděčů a spotřebičů z knihovny typů,
 - kreslení kabelů, výpočet délek a výběr standardních kusů (včetně ručního přepsání),
+- rozpoznání zdí z půdorysu (s ručním doplněním zdí a průchodů) a automatické vedení kabelů
+  nejkratší cestou kolem zdí,
 - kontrola přetížení, jističů, symetrie fází a úbytku napětí,
 - seznam kabelů s exportem do CSV, tiskový report (PDF), uložení a otevření projektu,
 - automatické ukládání rozpracovaného projektu v prohlížeči,

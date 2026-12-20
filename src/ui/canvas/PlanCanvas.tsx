@@ -6,15 +6,19 @@ import {
   boundingRect,
   rectContains,
   rectFromPoints,
+  snapAngle,
   type Rect as PlanRect,
 } from '../../domain/geometry';
+import type { ObstacleGrid } from '../../domain/routing';
 import type { Id, PlanNode, Point } from '../../domain/model';
 import type { Calibration, FloorPlan } from '../../state/planState';
 import { formatNumber } from '../format';
 import { fitView, zoomAt, type View } from '../viewport';
 import { useElementSize } from './useElementSize';
-import { isPlaceTool, type Tool } from '../tools';
+import { isPlaceTool, type Tool, type WallMode } from '../tools';
 import { BranchShape, type BranchView } from './BranchShape';
+import { RemoveButton } from './RemoveButton';
+import { WallsLayer } from './WallsLayer';
 import { NodeShape } from './NodeShape';
 import { useImage } from './useImage';
 import { usePdfDetail, type PdfDetail } from './usePdfDetail';
@@ -56,6 +60,15 @@ interface Props {
   nodeStatus: Map<Id, 'error' | 'warning' | 'info'>;
   /** Shown when there is no floor plan yet. */
   empty?: ReactNode;
+  /** Walls tool: obstacle grid overlay, drawn walls, passages and what a click does. */
+  obstacleGrid: ObstacleGrid | null;
+  walls: Point[][];
+  passages: PlanRect[];
+  wallMode: WallMode;
+  onWallAdd: (wall: Point[]) => void;
+  onWallRemove: (index: number) => void;
+  onPassageAdd: (rect: PlanRect) => void;
+  onPassageRemove: (index: number) => void;
   /** Receives a function that renders the plan (crop or whole plan plus nodes) as PNG. */
   exportRef?: { current: (() => string | null) | null };
   /** Incremented by the parent to request "fit to screen". */
@@ -66,6 +79,8 @@ interface Props {
 const WHEEL_ZOOM_STEP = 1.1;
 const CALIBRATION_COLOR = '#d9480f';
 const CROP_COLOR = '#1864ab';
+/** A click this close (screen px) to the last wall point finishes the wall. */
+const FINISH_RADIUS = 6;
 /** Drags shorter than this (screen px) are treated as clicks, not regions. */
 const MIN_CROP_DRAG = 4;
 /** Opacity of the plan outside the crop while the crop tool is active. */
@@ -99,6 +114,14 @@ export function PlanCanvas({
   nodeStatus,
   exportRef,
   empty,
+  obstacleGrid,
+  walls,
+  passages,
+  wallMode,
+  onWallAdd,
+  onWallRemove,
+  onPassageAdd,
+  onPassageRemove,
   fitRequest,
   onZoomChange,
 }: Props) {
@@ -111,6 +134,23 @@ export function PlanCanvas({
   const [draftStart, setDraftStart] = useState<Point | null>(null);
   const [pointer, setPointer] = useState<Point | null>(null);
   const [cropStart, setCropStart] = useState<Point | null>(null);
+  /** Wall being drawn with the walls tool. */
+  const [wallDraft, setWallDraftState] = useState<Point[]>([]);
+  // Konva fires click and dblclick from the same mouseup, before React re-renders, so the
+  // handlers read the draft from a ref that is updated immediately.
+  const wallDraftRef = useRef<Point[]>([]);
+  const setWallDraft = (next: Point[]) => {
+    wallDraftRef.current = next;
+    setWallDraftState(next);
+  };
+  useEffect(() => {
+    wallDraftRef.current = wallDraft;
+  }, [wallDraft]);
+  const drawingWall = tool === 'walls' && wallMode === 'wall';
+  const lastWallPoint = wallDraft.at(-1);
+  /** Plan pointer, snapped to 45° steps while Shift is held when drawing a wall. */
+  const wallPoint = (p: Point, shift: boolean) =>
+    drawingWall && shift && lastWallPoint ? snapAngle(lastWallPoint, p) : p;
 
   // Report zoom to the parent (toolbar display).
   useEffect(() => onZoomChange(view.scale), [view.scale, onZoomChange]);
@@ -129,22 +169,55 @@ export function PlanCanvas({
 
   // Leaving calibration mode discards an unfinished segment.
   const [prevTool, setPrevTool] = useState(tool);
-  if (tool !== prevTool) {
+  const [prevWallMode, setPrevWallMode] = useState(wallMode);
+  if (tool !== prevTool || wallMode !== prevWallMode) {
     setPrevTool(tool);
+    setPrevWallMode(wallMode);
     setDraftStart(null);
     setCropStart(null);
+    setWallDraftState([]);
   }
+
+  /** Finish the wall being drawn (needs two distinct points). */
+  const finishWall = () => {
+    const draft = wallDraftRef.current;
+    const points = draft.filter(
+      (p, i) =>
+        i === 0 ||
+        Math.hypot(p.x - (draft[i - 1]?.x ?? 0), p.y - (draft[i - 1]?.y ?? 0)) * view.scale > 3,
+    );
+    if (points.length >= 2) onWallAdd(points);
+    setWallDraft([]);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDraftStart(null);
         setCropStart(null);
+        setWallDraft([]);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Enter finishes a wall, Backspace removes its last point.
+  useEffect(() => {
+    if (!drawingWall || wallDraft.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest('input, select, textarea')) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finishWall();
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        setWallDraft(wallDraftRef.current.slice(0, -1));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // Plan snapshot for printing: crop (or whole plan) extended to all nodes, at good resolution.
   useEffect(() => {
@@ -202,6 +275,17 @@ export function PlanCanvas({
       onSelectNode(null);
       return;
     }
+    if (drawingWall) {
+      const draft = wallDraftRef.current;
+      const last = draft.at(-1);
+      // Clicking the last point again (e.g. a double-click) finishes the wall.
+      if (last && Math.hypot(p.x - last.x, p.y - last.y) * view.scale <= FINISH_RADIUS) {
+        finishWall();
+        return;
+      }
+      setWallDraft([...draft, wallPoint(p, e.evt.shiftKey)]);
+      return;
+    }
     if (tool !== 'calibrate') return;
     if (!draftStart) {
       setDraftStart(p);
@@ -212,10 +296,11 @@ export function PlanCanvas({
   };
 
   const handleMouseDown = (e: KonvaEventObject<MouseEvent>) => {
-    if (tool !== 'crop' || e.evt.button !== 0 || !floorPlan) return;
+    const dragsRect = tool === 'crop' || (tool === 'walls' && wallMode === 'passage');
+    if (!dragsRect || e.evt.button !== 0 || !floorPlan) return;
     const p = planPointer();
     if (!p) return;
-    if (e.evt.altKey) {
+    if (e.evt.altKey && tool === 'crop') {
       // Alt+click removes the topmost region under the cursor.
       const index = cropRegions.findLastIndex((r) => rectContains(r, p));
       if (index >= 0) onCropRegionRemove(index);
@@ -237,12 +322,13 @@ export function PlanCanvas({
       const region = rectFromPoints(cropStart, end);
       const scale = stage.scaleX();
       if (region.width * scale >= MIN_CROP_DRAG && region.height * scale >= MIN_CROP_DRAG) {
-        onCropRegion(region, e.shiftKey);
+        if (tool === 'crop') onCropRegion(region, e.shiftKey);
+        else onPassageAdd(region);
       }
     };
     window.addEventListener('mouseup', onUp);
     return () => window.removeEventListener('mouseup', onUp);
-  }, [cropStart, onCropRegion]);
+  }, [cropStart, onCropRegion, onPassageAdd, tool]);
 
   const handleDragEnd = (e: KonvaEventObject<DragEvent>) => {
     if (e.target !== stageRef.current) return;
@@ -277,8 +363,12 @@ export function PlanCanvas({
           onWheel={handleWheel}
           onClick={handleClick}
           onMouseDown={handleMouseDown}
+
           onContextMenu={(e) => e.evt.preventDefault()}
-          onMouseMove={() => setPointer(planPointer())}
+          onMouseMove={(e) => {
+            const p = planPointer();
+            setPointer(p && wallPoint(p, e.evt.shiftKey));
+          }}
         >
           <Layer listening={false}>
             {image && floorPlan && (
@@ -291,6 +381,20 @@ export function PlanCanvas({
               />
             )}
           </Layer>
+          {tool === 'walls' && (
+            <WallsLayer
+              grid={obstacleGrid}
+              walls={walls}
+              passages={passages}
+              wallDraft={wallDraft}
+              pointer={pointer}
+              passageDraft={cropStart && pointer ? rectFromPoints(cropStart, pointer) : null}
+              dragging={cropStart !== null}
+              px={px}
+              onWallRemove={onWallRemove}
+              onPassageRemove={onPassageRemove}
+            />
+          )}
           {tool === 'crop' && (
             <Layer>
               {cropRegions.map((r, i) => (
@@ -350,7 +454,7 @@ export function PlanCanvas({
               />
             )}
           </Layer>
-          <Layer listening={tool !== 'crop' && tool !== 'calibrate'}>
+          <Layer listening={tool !== 'crop' && tool !== 'calibrate' && tool !== 'walls'}>
             {nodes.map((node) => (
               <NodeShape
                 key={node.id}
@@ -389,55 +493,6 @@ export function PlanCanvas({
 }
 
 /** Small × button for removing a crop region; constant size on screen. */
-function RemoveButton({
-  x,
-  y,
-  px,
-  onRemove,
-}: {
-  x: number;
-  y: number;
-  px: number;
-  onRemove: () => void;
-}) {
-  const r = 10 * px;
-  const arm = 4 * px;
-  const setCursor = (e: KonvaEventObject<MouseEvent>, cursor: string) => {
-    const container = e.target.getStage()?.container();
-    if (container) container.style.cursor = cursor;
-  };
-  return (
-    <Group
-      x={x}
-      y={y}
-      onMouseDown={(e) => {
-        // Do not start a new crop drag from the button.
-        e.cancelBubble = true;
-        if (e.evt.button === 0) onRemove();
-      }}
-      onClick={(e) => {
-        e.cancelBubble = true;
-      }}
-      onMouseEnter={(e) => setCursor(e, 'pointer')}
-      onMouseLeave={(e) => setCursor(e, '')}
-    >
-      <Circle radius={r} fill="white" stroke={CROP_COLOR} strokeWidth={1.5 * px} />
-      <Line
-        points={[-arm, -arm, arm, arm]}
-        stroke={CROP_COLOR}
-        strokeWidth={2 * px}
-        lineCap="round"
-      />
-      <Line
-        points={[-arm, arm, arm, -arm]}
-        stroke={CROP_COLOR}
-        strokeWidth={2 * px}
-        lineCap="round"
-      />
-    </Group>
-  );
-}
-
 function PlanImage({
   image,
   floorPlan,

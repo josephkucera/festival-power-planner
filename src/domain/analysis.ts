@@ -1,4 +1,5 @@
-import { branchCables, canSupply } from './branches';
+import { branchCables, branchPolyline, canSupply } from './branches';
+import { crossesWall, type ObstacleGrid } from './routing';
 import type { Catalog } from './catalog';
 import { findCableType, findConnector } from './catalog';
 import { phaseImbalance, type PhaseLoads } from './current';
@@ -53,6 +54,7 @@ export type IssueCode =
   | 'breaker-above-cable'
   | 'connector-mismatch'
   | 'phase-mismatch'
+  | 'crosses-wall'
   | 'cable-too-long'
   | 'pieces-too-short'
   | 'voltage-drop'
@@ -349,4 +351,18 @@ export function severityById(issues: readonly Issue[]): Map<Id, Issue['severity'
     if (!prev || rank[issue.severity] > rank[prev]) result.set(id, issue.severity);
   }
   return result;
+}
+
+/** Warnings for cables drawn straight through walls (needs the obstacle grid of the plan). */
+export function wallCrossingIssues(
+  grid: ObstacleGrid,
+  nodes: readonly PlanNode[],
+  branches: readonly Branch[],
+): Issue[] {
+  return branches.flatMap((b): Issue[] => {
+    const points = branchPolyline(b, nodes);
+    return points && crossesWall(grid, points)
+      ? [{ severity: 'warning', code: 'crosses-wall', branchId: b.id }]
+      : [];
+  });
 }

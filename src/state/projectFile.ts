@@ -13,6 +13,7 @@ import type { Rect } from '../domain/geometry';
 import type { Branch, ConsumerType, PlanNode, Point } from '../domain/model';
 import { initialPlanState, type Calibration, type FloorPlan, type PlanState } from './planState';
 import { scaleFromCalibration } from '../domain/geometry';
+import { DEFAULT_ROUTING, type RoutingSettings } from '../domain/routing';
 
 export const PROJECT_FORMAT = 'festival-power-planner';
 export const PROJECT_VERSION = 1;
@@ -29,6 +30,8 @@ export interface ProjectFile {
   branches: Branch[];
   /** Consumer types used in the project, so it opens on another computer too. */
   consumerTypes: ConsumerType[];
+  /** Wall detection and routing settings (missing in older files). */
+  routing?: RoutingSettings;
   /** Catalog entries used in the project (custom connectors/cables travel with it). */
   catalog?: CatalogExtract;
 }
@@ -53,6 +56,7 @@ export function serializeProject(
     nodes: state.nodes,
     branches: state.branches,
     consumerTypes,
+    routing: state.routing,
     catalog: extractUsedCatalog(catalog, state, consumerTypes),
   };
 }
@@ -169,6 +173,26 @@ function isBranch(v: unknown): v is Branch {
   );
 }
 
+function parseRouting(v: unknown): RoutingSettings | null {
+  if (v === undefined) return DEFAULT_ROUTING;
+  if (!isObj(v)) return null;
+  const bool = (x: unknown, d: boolean) => (typeof x === 'boolean' ? x : d);
+  const num = (x: unknown, d: number) => (isNum(x) ? x : d);
+  const walls = v.walls ?? [];
+  const passages = v.passages ?? [];
+  if (!Array.isArray(walls) || !walls.every((w) => Array.isArray(w) && w.every(isPoint)))
+    return null;
+  if (!Array.isArray(passages) || !passages.every(isRect)) return null;
+  return {
+    autoDetect: bool(v.autoDetect, DEFAULT_ROUTING.autoDetect),
+    sensitivity: Math.min(1, Math.max(0, num(v.sensitivity, DEFAULT_ROUTING.sensitivity))),
+    cellSize: num(v.cellSize, DEFAULT_ROUTING.cellSize) > 0 ? num(v.cellSize, 0.1) : 0.1,
+    autoRoute: bool(v.autoRoute, DEFAULT_ROUTING.autoRoute),
+    walls: walls as Point[][],
+    passages,
+  };
+}
+
 function parseCatalogExtract(v: unknown): Partial<CatalogExtract> | null {
   if (v === undefined) return {};
   if (!isObj(v)) return null;
@@ -207,7 +231,8 @@ export function parseProject(localCatalog: Catalog, data: unknown): ParsedProjec
     return { ok: false, problem: 'invalid-data' };
   }
   const embedded = parseCatalogExtract(data.catalog);
-  if (!embedded) return { ok: false, problem: 'invalid-data' };
+  const routing = parseRouting(data.routing);
+  if (!embedded || !routing) return { ok: false, problem: 'invalid-data' };
   const { catalog, added } = mergeCatalog(localCatalog, embedded);
 
   const connectorIds = new Set(catalog.connectors.map((c) => c.id));
@@ -227,6 +252,7 @@ export function parseProject(localCatalog: Catalog, data: unknown): ParsedProjec
     cropRegions,
     nodes,
     branches: reconcileBranches(nodes, branches),
+    routing,
   };
   return {
     ok: true,

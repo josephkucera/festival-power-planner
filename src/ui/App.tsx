@@ -49,6 +49,10 @@ import { BomDialog } from './BomDialog';
 import { CatalogDialog } from './CatalogDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { MOD_KEY } from './shortcuts';
+import { useObstacleGrid } from './canvas/useObstacleGrid';
+import { routeAroundWalls } from '../domain/routing';
+import { wallCrossingIssues } from '../domain/analysis';
+import type { WallMode } from './tools';
 import { MARKER_SCALE, useViewSettings, type MarkerSize } from './viewSettings';
 import { PrintReport } from './PrintReport';
 import { initialPlanState, planHistoryReducer, type PlanAction } from '../state/planState';
@@ -130,6 +134,7 @@ const BRANCH_COLOR_CODES = new Set<Issue['code']>([
   'branch-overload',
   'branch-near-limit',
   'phase-mismatch',
+  'crosses-wall',
   'breaker-above-cable',
   'cable-too-long',
   'pieces-too-short',
@@ -246,6 +251,16 @@ export function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<Id | null>(null);
   const selectedNode = state.nodes.find((n) => n.id === selectedNodeId) ?? null;
   const library = useConsumerLibrary(catalog);
+  const obstacles = useObstacleGrid(state.floorPlan, state.scale, state.routing, state.cropRegions);
+  const [wallMode, setWallMode] = useState<WallMode>('wall');
+
+  /** Waypoints of a cable between two nodes around walls; null when there is no way. */
+  const routeBetween = (fromId: Id, toId: Id): Point[] | null => {
+    const a = state.nodes.find((n) => n.id === fromId);
+    const b = state.nodes.find((n) => n.id === toId);
+    if (!obstacles.grid || !a || !b) return null;
+    return routeAroundWalls(obstacles.grid, a.position, b.position);
+  };
   const { mergeTypes } = library;
 
   // Restore the autosaved project once on start.
@@ -415,11 +430,17 @@ export function App() {
       setNotice(CONNECT_PROBLEMS[result.problem]);
       return;
     }
+    let route = branchDraft.route;
+    if (route.length === 0 && state.routing.autoRoute && obstacles.grid) {
+      const auto = routeBetween(branchDraft.startId, nodeId);
+      if (auto) route = auto;
+      else setNotice('Trasu kolem zdí se nepodařilo najít, kabel vede rovně.');
+    }
     const branch = createBranch(catalog, state.nodes, {
       id: newId(),
       from: result.from,
       toNodeId: nodeId,
-      route: branchDraft.route,
+      route,
     });
     dispatch({ type: 'branchAdded', branch });
     setBranchDraft(null);
@@ -648,6 +669,7 @@ export function App() {
         const tools: Record<string, Tool> = {
           h: 'pan',
           k: 'branch',
+          z: 'walls',
           '1': 'place-source',
           '2': 'place-distributor',
           '3': 'place-consumer',
@@ -670,7 +692,9 @@ export function App() {
         }
         return;
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
+      if (tool === 'walls' && (e.key === 'Delete' || e.key === 'Backspace')) {
+        // Handled by the canvas (removes the last point of a wall being drawn).
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId) {
         e.preventDefault();
         deleteNode(selectedNodeId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBranchId) {
@@ -693,10 +717,29 @@ export function App() {
     () => buildBom(catalog, state.nodes, state.branches, scale),
     [catalog, state.nodes, state.branches, scale],
   );
-  const analysis: NetworkAnalysis = useMemo(
-    () => analyzeNetwork(catalog, state.nodes, state.branches, scale),
-    [catalog, state.nodes, state.branches, scale],
-  );
+  const analysis: NetworkAnalysis = useMemo(() => {
+    const base = analyzeNetwork(catalog, state.nodes, state.branches, scale);
+    if (!obstacles.grid) return base;
+    const crossings = wallCrossingIssues(obstacles.grid, state.nodes, state.branches);
+    return crossings.length > 0 ? { ...base, issues: [...base.issues, ...crossings] } : base;
+  }, [catalog, state.nodes, state.branches, scale, obstacles.grid]);
+  const crossingIds = analysis.issues
+    .filter((i) => i.code === 'crosses-wall' && i.branchId)
+    .map((i) => i.branchId as Id);
+  const fixCrossings = () => {
+    const routes = crossingIds.flatMap((id) => {
+      const b = state.branches.find((x) => x.id === id);
+      const route = b ? routeBetween(b.from.nodeId, b.to.nodeId) : null;
+      return route ? [{ id, route }] : [];
+    });
+    if (routes.length > 0) dispatch({ type: 'branchRoutesSet', routes });
+    const failed = crossingIds.length - routes.length;
+    setInfo(
+      failed > 0
+        ? `Přetrasováno ${routes.length} kabelů, ${failed} se kolem zdí vést nepodařilo.`
+        : `Přetrasováno ${routes.length} ${czPlural(routes.length, 'kabel', 'kabely', 'kabelů')}.`,
+    );
+  };
   const severities = useMemo(() => severityById(analysis.issues), [analysis]);
   // Undo history counts as use, so undo can never bring back a deleted catalog entry.
   const usage = useMemo(
@@ -798,6 +841,14 @@ export function App() {
           >
             Výřez
           </button>
+          <button
+            className={tool === 'walls' ? 'active' : ''}
+            onClick={() => setTool('walls')}
+            disabled={!floorPlan}
+            title="Zdi a průchody pro vedení kabelů (Z)"
+          >
+            Zdi
+          </button>
         </div>
         <span className="toolbar-separator" />
         <div className="toolbar-group" role="group" aria-label="Umístit prvek">
@@ -880,6 +931,106 @@ export function App() {
               <div className="banner banner-info">
                 Klikněte na začátek a konec úsečky o známé délce (např. kóty v půdorysu). Esc zruší
                 rozkreslenou úsečku.
+              </div>
+            )}
+            {floorPlan && tool === 'walls' && (
+              <div className="banner banner-info walls-banner">
+                <span>
+                  {wallMode === 'wall'
+                    ? 'Klikáním kreslete zeď, dvojklik na posledním bodě nebo Enter ji dokončí (Shift drží úhly po 45°). '
+                    : 'Tažením vyznačte průchod, např. dveře, které rozpoznání zdí uzavřelo. '}
+                  Červeně jsou místa, kudy kabel nepovede.
+                  {obstacles.analyzing && <strong> Analyzuji půdorys…</strong>}
+                </span>
+                <span className="walls-controls">
+                  <span className="toolbar-group" role="group" aria-label="Režim">
+                    <button
+                      className={wallMode === 'wall' ? 'active' : ''}
+                      onClick={() => setWallMode('wall')}
+                    >
+                      Kreslit zeď
+                    </button>
+                    <button
+                      className={wallMode === 'passage' ? 'active' : ''}
+                      onClick={() => setWallMode('passage')}
+                    >
+                      Průchod
+                    </button>
+                  </span>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={state.routing.autoDetect}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'routingChanged',
+                          patch: { autoDetect: e.target.checked },
+                        })
+                      }
+                    />
+                    Rozpoznat zdi
+                  </label>
+                  <label title="Vyšší citlivost označí za zeď i slabší čáry">
+                    Citlivost
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={state.routing.sensitivity}
+                      disabled={!state.routing.autoDetect}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'routingChanged',
+                          patch: { sensitivity: Number(e.target.value) },
+                        })
+                      }
+                    />
+                  </label>
+                  <label
+                    title={
+                      scale
+                        ? 'Velikost buňky analýzy ≈ nejtenčí rozpoznaná zeď'
+                        : 'Bez kalibrace měřítka se buňka určuje podle velikosti půdorysu'
+                    }
+                  >
+                    Buňka
+                    <select
+                      value={state.routing.cellSize}
+                      disabled={!scale}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'routingChanged',
+                          patch: { cellSize: Number(e.target.value) },
+                        })
+                      }
+                    >
+                      {[0.05, 0.1, 0.2, 0.4].map((v) => (
+                        <option key={v} value={v}>
+                          {formatNumber(v * 100)} cm
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={state.routing.autoRoute}
+                      onChange={(e) =>
+                        dispatch({ type: 'routingChanged', patch: { autoRoute: e.target.checked } })
+                      }
+                    />
+                    Nové kabely vést kolem zdí
+                  </label>
+                  {crossingIds.length > 0 && (
+                    <button onClick={fixCrossings}>
+                      Přetrasovat kabely přes zeď ({crossingIds.length})
+                    </button>
+                  )}
+                  <button className="primary" onClick={() => setTool('pan')}>
+                    Hotovo
+                  </button>
+                </span>
               </div>
             )}
             {floorPlan && tool === 'crop' && (
@@ -978,6 +1129,14 @@ export function App() {
             markerScale={MARKER_SCALE[viewSettings.markerSize]}
             showLabels={viewSettings.labels}
             exportRef={exportRef}
+            obstacleGrid={obstacles.grid}
+            walls={state.routing.walls}
+            passages={state.routing.passages}
+            wallMode={wallMode}
+            onWallAdd={(wall) => dispatch({ type: 'wallAdded', wall })}
+            onWallRemove={(index) => dispatch({ type: 'wallRemoved', index })}
+            onPassageAdd={(rect) => dispatch({ type: 'passageAdded', rect })}
+            onPassageRemove={(index) => dispatch({ type: 'passageRemoved', index })}
             empty={
               <div className="welcome">
                 <p>Začněte nahráním půdorysu (obrázek nebo PDF), nebo otevřete uložený projekt.</p>
@@ -1009,6 +1168,19 @@ export function App() {
             issues={messagesFor(selectedBranch.id)}
             onChange={(branch) => dispatch({ type: 'branchUpdated', branch })}
             onDelete={(branch) => deleteBranch(branch.id)}
+            onRouteAround={
+              obstacles.grid
+                ? () => {
+                    const route = routeBetween(
+                      selectedBranch.from.nodeId,
+                      selectedBranch.to.nodeId,
+                    );
+                    if (route)
+                      dispatch({ type: 'branchUpdated', branch: { ...selectedBranch, route } });
+                    else setNotice('Trasu kolem zdí se nepodařilo najít.');
+                  }
+                : undefined
+            }
           />
         ) : (
           <PropertiesPanel
