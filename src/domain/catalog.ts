@@ -47,6 +47,16 @@ export interface PlanningSettings {
   surplusInfoRatio: number;
   /** Maximum number of cable pieces joined in one branch. */
   maxPiecesPerBranch: number;
+  /** Load / limit ratio from which a branch is reported as close to its limit. */
+  utilizationWarnRatio: number;
+  /** Phase imbalance (max − min) / max from which a 3-phase node is reported. */
+  phaseImbalanceWarnRatio: number;
+  /** Imbalance is ignored below this phase current in A (small loads are always uneven). */
+  phaseImbalanceMinCurrent: number;
+  /** Cumulative voltage drop from the source in % from which a warning is shown. */
+  voltageDropWarnPercent: number;
+  /** Conductor conductivity in m/(Ω·mm²), 56 for copper. */
+  conductivity: number;
 }
 
 /** Defaults for newly placed elements (references into the catalog, not parameters). */

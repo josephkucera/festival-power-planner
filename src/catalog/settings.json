@@ -1,5 +1,10 @@
 {
   "lengthReserve": 0.1,
   "surplusInfoRatio": 2,
-  "maxPiecesPerBranch": 3
+  "maxPiecesPerBranch": 3,
+  "utilizationWarnRatio": 0.8,
+  "phaseImbalanceWarnRatio": 0.3,
+  "phaseImbalanceMinCurrent": 5,
+  "voltageDropWarnPercent": 5,
+  "conductivity": 56
 }
