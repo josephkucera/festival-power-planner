@@ -14,6 +14,7 @@ import { formatNumber } from '../format';
 import { fitView, zoomAt, type View } from '../viewport';
 import { useElementSize } from './useElementSize';
 import { isPlaceTool, type Tool } from '../tools';
+import { BranchShape, type BranchView } from './BranchShape';
 import { NodeShape } from './NodeShape';
 import { useImage } from './useImage';
 
@@ -33,8 +34,17 @@ interface Props {
   nodeLabel: (node: PlanNode) => string;
   selectedNodeId: Id | null;
   onSelectNode: (id: Id | null) => void;
-  /** Click on the plan with a placement tool. */
-  onPlace: (position: Point) => void;
+  /** Click on empty plan with a placement or branch tool. */
+  onPlanClick: (position: Point) => void;
+  /** Click on a node with the branch tool. */
+  onBranchNode: (id: Id) => void;
+  branches: BranchView[];
+  selectedBranchId: Id | null;
+  onSelectBranch: (id: Id) => void;
+  onBranchRouteChange: (id: Id, route: Point[]) => void;
+  onBranchContextMenu: (id: Id, client: Point) => void;
+  /** Branch being drawn: start node position and waypoints so far. */
+  branchDraft: { start: Point; route: Point[] } | null;
   onMoveNode: (id: Id, position: Point) => void;
   onNodeContextMenu: (id: Id, client: Point) => void;
   /** Incremented by the parent to request "fit to screen". */
@@ -62,7 +72,14 @@ export function PlanCanvas({
   nodeLabel,
   selectedNodeId,
   onSelectNode,
-  onPlace,
+  onPlanClick,
+  onBranchNode,
+  branches,
+  selectedBranchId,
+  onSelectBranch,
+  onBranchRouteChange,
+  onBranchContextMenu,
+  branchDraft,
   onMoveNode,
   onNodeContextMenu,
   fitRequest,
@@ -125,8 +142,8 @@ export function PlanCanvas({
     if (e.evt.button !== 0 || !floorPlan) return;
     const p = planPointer();
     if (!p) return;
-    if (isPlaceTool(tool)) {
-      onPlace(p);
+    if (isPlaceTool(tool) || tool === 'branch') {
+      onPlanClick(p);
       return;
     }
     if (tool === 'pan') {
@@ -249,6 +266,33 @@ export function PlanCanvas({
               )}
             </Layer>
           )}
+          <Layer listening={tool === 'pan'}>
+            {branches.map((b) => (
+              <BranchShape
+                key={b.id}
+                view={b}
+                px={px}
+                selected={b.id === selectedBranchId}
+                editable={tool === 'pan'}
+                onSelect={() => onSelectBranch(b.id)}
+                onRouteChange={(route) => onBranchRouteChange(b.id, route)}
+                onContextMenu={(client) => onBranchContextMenu(b.id, client)}
+              />
+            ))}
+            {branchDraft && (
+              <Line
+                points={[
+                  branchDraft.start,
+                  ...branchDraft.route,
+                  ...(pointer ? [pointer] : []),
+                ].flatMap((q) => [q.x, q.y])}
+                stroke="#495057"
+                strokeWidth={2 * px}
+                dash={[6 * px, 4 * px]}
+                listening={false}
+              />
+            )}
+          </Layer>
           <Layer listening={tool !== 'crop' && tool !== 'calibrate'}>
             {nodes.map((node) => (
               <NodeShape
@@ -258,7 +302,7 @@ export function PlanCanvas({
                 label={nodeLabel(node)}
                 selected={node.id === selectedNodeId}
                 draggable={tool === 'pan'}
-                onSelect={() => onSelectNode(node.id)}
+                onSelect={() => (tool === 'branch' ? onBranchNode(node.id) : onSelectNode(node.id))}
                 onMove={(position) => onMoveNode(node.id, position)}
                 onContextMenu={(client) => onNodeContextMenu(node.id, client)}
               />
