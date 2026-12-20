@@ -47,6 +47,8 @@ interface Props {
   branchDraft: { start: Point; route: Point[] } | null;
   onMoveNode: (id: Id, position: Point) => void;
   onNodeContextMenu: (id: Id, client: Point) => void;
+  /** Worst issue severity per node id. */
+  nodeStatus: Map<Id, 'error' | 'warning' | 'info'>;
   /** Incremented by the parent to request "fit to screen". */
   fitRequest: number;
   onZoomChange: (zoom: number) => void;
@@ -82,6 +84,7 @@ export function PlanCanvas({
   branchDraft,
   onMoveNode,
   onNodeContextMenu,
+  nodeStatus,
   fitRequest,
   onZoomChange,
 }: Props) {
@@ -305,6 +308,7 @@ export function PlanCanvas({
                 onSelect={() => (tool === 'branch' ? onBranchNode(node.id) : onSelectNode(node.id))}
                 onMove={(position) => onMoveNode(node.id, position)}
                 onContextMenu={(client) => onNodeContextMenu(node.id, client)}
+                status={nodeStatus.get(node.id)}
               />
             ))}
           </Layer>

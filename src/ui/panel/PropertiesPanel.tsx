@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import type { Catalog, ConnectorSpec } from '../../domain/catalog';
 import { findConnector } from '../../domain/catalog';
+import type { NodeAnalysis } from '../../domain/analysis';
 import { applyConsumerType } from '../../domain/consumerTypes';
 import type {
   Consumer,
@@ -19,6 +20,7 @@ import {
 } from '../../domain/nodes';
 import { formatNumber } from '../format';
 import { NODE_KIND_LABELS } from '../nodeStyle';
+import { PhaseTiles } from './LoadSummary';
 import { NumberField } from './NumberField';
 
 interface Props {
@@ -34,6 +36,11 @@ interface Props {
   onDeriveType: (consumer: Consumer) => void;
   /** Library section shown when nothing is selected. */
   library: ReactNode;
+  /** Issues list shown when nothing is selected. */
+  issuesList: ReactNode;
+  analysis: NodeAnalysis | undefined;
+  /** Messages of issues concerning the selected node. */
+  issues: string[];
 }
 
 export function PropertiesPanel({
@@ -47,6 +54,9 @@ export function PropertiesPanel({
   onEditType,
   onDeriveType,
   library,
+  issuesList,
+  analysis,
+  issues,
 }: Props) {
   if (!node) {
     const count = (kind: PlanNode['kind']) => nodes.filter((n) => n.kind === kind).length;
@@ -58,6 +68,7 @@ export function PropertiesPanel({
           {count('consumer')}
         </p>
         <p className="muted small">Prvek vyberete kliknutím a přesunete tažením v režimu Posun.</p>
+        {issuesList}
         {library}
       </aside>
     );
@@ -82,6 +93,25 @@ export function PropertiesPanel({
           onDeriveType={onDeriveType}
         />
       )}
+      {analysis && node.kind !== 'consumer' && (
+        <>
+          <h3>{node.kind === 'source' ? 'Odběr z přípojky' : 'Zatížení vstupu'}</h3>
+          <PhaseTiles loads={analysis.phaseLoads} />
+          {analysis.imbalance !== null && (
+            <p className="small muted">
+              Nevyváženost fází: {formatNumber(analysis.imbalance * 100, 0)} %
+            </p>
+          )}
+        </>
+      )}
+      {analysis && !analysis.supplied && node.kind !== 'source' && (
+        <p className="small muted">Prvek není napájený z přípojky.</p>
+      )}
+      {issues.map((m) => (
+        <p key={m} className="warning small">
+          {m}
+        </p>
+      ))}
       <div className="panel-actions">
         <button className="danger" onClick={() => onDelete(node)}>
           Smazat prvek

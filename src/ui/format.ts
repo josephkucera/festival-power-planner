@@ -31,3 +31,10 @@ export function parsePieces(input: string): number[] | null {
 export function formatPieces(pieces: readonly number[]): string {
   return `${pieces.map((p) => formatNumber(p)).join(' + ')} m`;
 }
+
+/** Czech plural form: 1 chyba, 2–4 chyby, 0 or 5+ chyb. */
+export function czPlural(n: number, one: string, few: string, many: string): string {
+  if (n === 1) return one;
+  if (n >= 2 && n <= 4) return few;
+  return many;
+}
