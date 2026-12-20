@@ -9,6 +9,7 @@ export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: `${MOD_KEY} + D`, action: 'Duplikovat vybraný prvek' },
   { keys: 'Delete, Backspace', action: 'Smazat vybraný prvek nebo kabel' },
   { keys: 'Esc', action: 'Zrušit kreslení, ukončit nástroj' },
+  { keys: 'Enter', action: 'Potvrdit výřez (v režimu Výřez)' },
   { keys: 'H', action: 'Posun' },
   { keys: '1 / 2 / 3', action: 'Umístit přípojku / rozvaděč / spotřebič' },
   { keys: 'K', action: 'Kreslit kabel' },

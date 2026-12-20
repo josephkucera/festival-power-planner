@@ -676,6 +676,10 @@ export function App() {
         deleteBranch(selectedBranchId);
       } else if (e.key === 'Escape' && (isPlaceTool(tool) || tool === 'branch')) {
         setToolState('pan');
+      } else if (e.key === 'Enter' && tool === 'crop' && state.cropRegions.length > 0) {
+        // Confirm the crop: leaving the tool zooms to the selected regions.
+        e.preventDefault();
+        setTool('pan');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -823,7 +827,12 @@ export function App() {
           Kabel
         </button>
         {cropRegions.length > 0 && (
-          <button onClick={() => dispatch({ type: 'cropCleared' })}>Zobrazit celý půdorys</button>
+          <button
+            onClick={() => dispatch({ type: 'cropCleared' })}
+            title="Zrušit výřez a zobrazit celý půdorys"
+          >
+            Celý půdorys
+          </button>
         )}
         {pdf && floorPlan?.page && floorPlan.page.count > 1 && (
           <button onClick={() => setPagePicker(pdf)} disabled={loading}>
@@ -872,9 +881,26 @@ export function App() {
               </div>
             )}
             {floorPlan && tool === 'crop' && (
-              <div className="banner banner-info">
-                Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem (nebo
-                Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
+              <div className="banner banner-info banner-actions">
+                <span>
+                  Tažením myši vyberte oblast půdorysu. Se Shiftem přidáte další oblast, křížkem
+                  (nebo Alt + klik) oblast odeberete. Zbytek půdorysu se skryje.
+                </span>
+                {cropRegions.length > 0 && (
+                  <span className="button-row">
+                    <button className="primary" onClick={() => setTool('pan')}>
+                      Potvrdit výřez (Enter)
+                    </button>
+                    <button
+                      onClick={() => {
+                        dispatch({ type: 'cropCleared' });
+                        setToolState('pan');
+                      }}
+                    >
+                      Zrušit výřez
+                    </button>
+                  </span>
+                )}
               </div>
             )}
             {info && (

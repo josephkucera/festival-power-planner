@@ -926,3 +926,14 @@ kbd {
   font-size: 12px;
   white-space: nowrap;
 }
+
+.banner-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.banner-actions .button-row {
+  flex-shrink: 0;
+}
