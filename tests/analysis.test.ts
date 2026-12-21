@@ -192,6 +192,30 @@ describe('analyzeNetwork – problems', () => {
     );
   });
 
+  it('reports a plug on a weaker socket as an error', () => {
+    const r = board('R', ['cee-400-16']);
+    const sub = board('S', ['schuko-230-16'], at(200, 0));
+    const nodes: PlanNode[] = [source, r, sub];
+    const [feed] = wire(nodes, [['P', 'R']]);
+    if (!feed) throw new Error();
+    // E.g. the board input was changed to 32 A after the cable was drawn.
+    const forced = createBranch(catalog, nodes, {
+      id: 'R-S',
+      from: { nodeId: 'R', outputId: 'R-o0' },
+      toNodeId: 'S',
+      route: [],
+    });
+    const issues = analyzeNetwork(catalog, nodes, [feed, forced], null).issues;
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: 'current-mismatch',
+        severity: 'error',
+        branchId: 'R-S',
+        values: { socket: 16, plug: 32 },
+      }),
+    );
+  });
+
   it('reports unconnected and unsupplied elements', () => {
     const r = board('R', ['schuko-230-16']);
     const nodes: PlanNode[] = [source, r, kettle('K1'), kettle('K2')];

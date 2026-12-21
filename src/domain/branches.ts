@@ -53,8 +53,10 @@ export type ConnectProblem =
   | 'output-taken'
   /** A 3-phase input cannot be fed from the chosen 1-phase socket. */
   | 'phase-mismatch'
-  /** The board has free outputs, but none can feed a 3-phase input. */
-  | 'no-three-phase-output'
+  /** The chosen socket is rated for less current than the input plug. */
+  | 'current-mismatch'
+  /** The board has free outputs, but none can feed this input (phases or rating). */
+  | 'no-suitable-output'
   | 'cycle';
 
 function isReachable(branches: readonly Branch[], fromId: Id, targetId: Id): boolean {
@@ -76,17 +78,28 @@ export function freeOutputs(distributor: Distributor, branches: readonly Branch[
   );
 }
 
+export type SupplyProblem = 'phase' | 'current';
+
 /**
- * Whether a socket can feed an input. A 3-phase input (consumer or board) cannot run from a
- * 1-phase socket; a 1-phase input on a 3-phase socket works with an adapter (uses one phase).
+ * Why a socket cannot feed an input, or null if it can. A 3-phase input (consumer or board)
+ * cannot run from a 1-phase socket, and a socket rated below the input plug (e.g. a 16 A
+ * socket for a 32 A plug) cannot feed it. A 1-phase input on a 3-phase socket, or a smaller
+ * plug on a stronger socket, works with an adapter.
  */
+export function supplyProblem(socket: ConnectorSpec, input: ConnectorSpec): SupplyProblem | null {
+  if (input.phases === 3 && socket.phases === 1) return 'phase';
+  if (socket.ratedCurrent < input.ratedCurrent) return 'current';
+  return null;
+}
+
 export function canSupply(socket: ConnectorSpec, input: ConnectorSpec): boolean {
-  return !(input.phases === 3 && socket.phases === 1);
+  return supplyProblem(socket, input) === null;
 }
 
 /**
  * Free output of a board for an input: the same socket type first, then a socket with the
- * same phases and voltage, then any socket that can feed the input. Null if none can.
+ * same phases and voltage, then any socket that can feed the input; among equals the one
+ * with the smallest rating. Null if none can.
  */
 export function pickOutput(
   catalog: Catalog,
@@ -109,7 +122,8 @@ export function pickOutput(
   let best: DistributorOutput | null = null;
   let bestRank = Infinity;
   for (const o of free) {
-    const r = rank(o);
+    // Rating as a fraction keeps the category order and prefers the smallest adequate socket.
+    const r = rank(o) + (socketOf(o)?.ratedCurrent ?? 0) / 1e4;
     if (r < bestRank) {
       best = o;
       bestRank = r;
@@ -140,27 +154,31 @@ export function resolveConnection(
 
   const inputId = endConnectorId(end);
   const input = catalog.connectors.find((c) => c.id === inputId);
-  const feeds = (socketId: Id | null) => {
+  const mismatch = (socketId: Id | null): ConnectProblem | null => {
     const socket = catalog.connectors.find((c) => c.id === socketId);
-    return !socket || !input || canSupply(socket, input);
+    if (!socket || !input) return null;
+    const p = supplyProblem(socket, input);
+    return p === 'phase' ? 'phase-mismatch' : p === 'current' ? 'current-mismatch' : null;
   };
 
   if (start.kind === 'source') {
     if (branches.some((b) => b.from.nodeId === start.id)) {
       return { ok: false, problem: 'output-taken' };
     }
-    if (!feeds(start.connectorId)) return { ok: false, problem: 'phase-mismatch' };
+    const problem = mismatch(start.connectorId);
+    if (problem) return { ok: false, problem };
     return { ok: true, from: { nodeId: start.id } };
   }
   if (outputId !== undefined) {
     const taken = branches.some((b) => b.from.nodeId === start.id && b.from.outputId === outputId);
     if (taken) return { ok: false, problem: 'output-taken' };
-    if (!feeds(startConnectorId(start, outputId))) return { ok: false, problem: 'phase-mismatch' };
+    const problem = mismatch(startConnectorId(start, outputId));
+    if (problem) return { ok: false, problem };
     return { ok: true, from: { nodeId: start.id, outputId } };
   }
   if (freeOutputs(start, branches).length === 0) return { ok: false, problem: 'no-free-output' };
   const output = pickOutput(catalog, start, branches, inputId);
-  if (!output) return { ok: false, problem: 'no-three-phase-output' };
+  if (!output) return { ok: false, problem: 'no-suitable-output' };
   return { ok: true, from: { nodeId: start.id, outputId: output.id } };
 }
 

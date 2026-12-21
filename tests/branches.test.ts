@@ -97,11 +97,10 @@ describe('resolveConnection', () => {
   });
 
   it('prevents cycles between boards', () => {
-    const board2 = createDistributor(
-      catalog,
-      { id: 'rb2', name: 'R2', position: at(0, 50) },
-      newId,
-    );
+    const board2 = {
+      ...createDistributor(catalog, { id: 'rb2', name: 'R2', position: at(0, 50) }, newId),
+      inputConnectorId: 'cee-400-16',
+    };
     const all = [...nodes, board2];
     const r1 = resolveConnection(catalog, all, [], 'rb', 'rb2');
     if (!r1.ok) throw new Error();
@@ -129,7 +128,7 @@ describe('resolveConnection', () => {
     });
     expect(resolveConnection(catalog, all, [feed, b1], 'rb', 'm2')).toEqual({
       ok: false,
-      problem: 'no-three-phase-output',
+      problem: 'no-suitable-output',
     });
     const schukoOutput = board.outputs.find((o) => o.socketConnectorId === 'schuko-230-16');
     expect(resolveConnection(catalog, all, [feed, b1], 'rb', 'm2', schukoOutput?.id)).toEqual({
@@ -164,6 +163,45 @@ describe('resolveConnection', () => {
       'k2',
     );
     expect(r).toEqual({ ok: true, from: { nodeId: 'rb', outputId: cee?.id } });
+  });
+
+  it('never feeds a plug from a socket with a lower rating', () => {
+    // Default board: 16 A outputs only; a sub-board with a 32 A input plug.
+    const sub = createDistributor(catalog, { id: 'sub', name: 'S', position: at(0, 80) }, newId);
+    const all = [...nodes, sub];
+    expect(resolveConnection(catalog, all, [feed], 'rb', 'sub')).toEqual({
+      ok: false,
+      problem: 'no-suitable-output',
+    });
+    const cee = board.outputs.find((o) => o.socketConnectorId === 'cee-400-16');
+    expect(resolveConnection(catalog, all, [feed], 'rb', 'sub', cee?.id)).toEqual({
+      ok: false,
+      problem: 'current-mismatch',
+    });
+    // A 16 A source cannot feed the 32 A board input either.
+    const weak = { ...source, id: 'weak', connectorId: 'cee-400-16' };
+    expect(resolveConnection(catalog, [weak, board], [], 'weak', 'rb')).toEqual({
+      ok: false,
+      problem: 'current-mismatch',
+    });
+    // A stronger socket may feed a smaller plug (adapter), e.g. the 63 A source.
+    expect(resolveConnection(catalog, nodes, [], 'src', 'rb').ok).toBe(true);
+  });
+
+  it('picks the smallest socket that is strong enough', () => {
+    const big: Distributor = {
+      ...board,
+      id: 'big',
+      outputs: [
+        { ...board.outputs[0], id: 'o63', socketConnectorId: 'cee-400-63' },
+        { ...board.outputs[0], id: 'o32', socketConnectorId: 'cee-400-32' },
+      ] as Distributor['outputs'],
+    };
+    const sub = createDistributor(catalog, { id: 'sub', name: 'S', position: at(0, 80) }, newId);
+    expect(resolveConnection(catalog, [big, sub], [], 'big', 'sub')).toEqual({
+      ok: true,
+      from: { nodeId: 'big', outputId: 'o32' },
+    });
   });
 
   it('rejects a 1-phase source for a 3-phase board', () => {

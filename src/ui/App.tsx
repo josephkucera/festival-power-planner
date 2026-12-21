@@ -121,8 +121,10 @@ const CONNECT_PROBLEMS: Record<ConnectProblem, string> = {
   'no-free-output': 'Rozvaděč nemá volný výstup. Přidejte výstup v panelu rozvaděče.',
   'output-taken': 'Z tohoto zdroje už vede kabel.',
   'phase-mismatch': 'Třífázový spotřebič nebo rozvaděč nelze napájet z jednofázové zásuvky.',
-  'no-three-phase-output':
-    'Rozvaděč nemá volný třífázový výstup. Přidejte ho v panelu rozvaděče nebo změňte zásuvku některého výstupu.',
+  'current-mismatch':
+    'Zásuvka má menší jmenovitý proud než zástrčka připojovaného prvku (např. 16 A do 32 A) – takto zapojit nelze.',
+  'no-suitable-output':
+    'Rozvaděč nemá volný výstup, který by tento prvek unesl (zásuvka musí mít aspoň stejný proud jako zástrčka a pro třífázový odběr tři fáze). Přidejte výstup v panelu rozvaděče nebo změňte zásuvku některého výstupu.',
   cycle: 'Takové zapojení by vytvořilo smyčku.',
 };
 
@@ -134,6 +136,7 @@ const BRANCH_COLOR_CODES = new Set<Issue['code']>([
   'branch-overload',
   'branch-near-limit',
   'phase-mismatch',
+  'current-mismatch',
   'crosses-wall',
   'breaker-above-cable',
   'cable-too-long',

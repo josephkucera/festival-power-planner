@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { branchCables, canSupply, freeOutputs, withBranchOutput } from '../../domain/branches';
+import { branchCables, freeOutputs, supplyProblem, withBranchOutput } from '../../domain/branches';
 import type { Catalog } from '../../domain/catalog';
 import { findConnector } from '../../domain/catalog';
 import type { BranchAnalysis } from '../../domain/analysis';
@@ -76,12 +76,19 @@ export function BranchPanel({
               const free = freeOutputs(start, branches).some((f) => f.id === o.id);
               const socket = findConnector(catalog, o.socketConnectorId);
               const input = catalog.connectors.find((c) => c.id === branch.toConnectorId);
-              const fits = !input || canSupply(socket, input);
+              const problem = input ? supplyProblem(socket, input) : null;
+              const fits = problem === null;
               return (
                 <option key={o.id} value={o.id} disabled={!own && (!free || !fits)}>
                   {i + 1}: {socket.name}, {o.breakerCurrent} A,{' '}
                   {o.phase === 'L123' ? '3f' : o.phase}
-                  {!own && !free ? ' (obsazeno)' : !fits ? ' (jen 1f)' : ''}
+                  {!own && !free
+                    ? ' (obsazeno)'
+                    : problem === 'phase'
+                      ? ' (jen 1f)'
+                      : problem === 'current'
+                        ? ' (slabší zásuvka)'
+                        : ''}
                 </option>
               );
             })}

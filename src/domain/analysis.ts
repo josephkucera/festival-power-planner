@@ -1,4 +1,4 @@
-import { branchCables, branchPolyline, canSupply } from './branches';
+import { branchCables, branchPolyline, supplyProblem } from './branches';
 import { crossesWall, type ObstacleGrid } from './routing';
 import type { Catalog } from './catalog';
 import { findCableType, findConnector } from './catalog';
@@ -54,6 +54,7 @@ export type IssueCode =
   | 'breaker-above-cable'
   | 'connector-mismatch'
   | 'phase-mismatch'
+  | 'current-mismatch'
   | 'crosses-wall'
   | 'cable-too-long'
   | 'pieces-too-short'
@@ -302,8 +303,16 @@ export function analyzeNetwork(
         values: { breaker, ampacity: cable.ampacity },
       });
     }
-    if (!canSupply(from, to)) issues.push({ severity: 'error', code: 'phase-mismatch', ...b });
-    else if (from.id !== to.id)
+    const supply = supplyProblem(from, to);
+    if (supply === 'phase') issues.push({ severity: 'error', code: 'phase-mismatch', ...b });
+    else if (supply === 'current') {
+      issues.push({
+        severity: 'error',
+        code: 'current-mismatch',
+        ...b,
+        values: { socket: from.ratedCurrent, plug: to.ratedCurrent },
+      });
+    } else if (from.id !== to.id)
       issues.push({ severity: 'warning', code: 'connector-mismatch', ...b });
     if (cables && !cables.selection.ok) {
       issues.push({
