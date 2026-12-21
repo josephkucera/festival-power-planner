@@ -1037,6 +1037,7 @@ export function App() {
                     auto={obstacles.autoStroke}
                     metersPerPixel={scale?.metersPerPixel ?? null}
                     disabled={!state.routing.autoDetect || obstacles.analyzing}
+                    vector={obstacles.vector}
                     onChange={(wallStroke) =>
                       dispatch({ type: 'routingChanged', patch: { wallStroke } })
                     }

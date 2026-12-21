@@ -9,21 +9,38 @@ interface Props {
   /** m per plan px, null without a scale. */
   metersPerPixel: number | null;
   disabled: boolean;
+  /** Walls are heavy lines of a vector PDF (the value is a line width). */
+  vector: boolean;
   onChange: (value: number | null) => void;
 }
 
 /** Plan px as a length label: cm with a scale, px without. */
 function lengthLabel(px: number, mpp: number | null): string {
-  return mpp ? `${formatNumber(px * mpp * 100, 1)} cm` : `${formatNumber(px, 1)} px`;
+  if (mpp) {
+    const cm = px * mpp * 100;
+    return `${formatNumber(cm, cm < 1 ? 2 : 1)} cm`;
+  }
+  return `${formatNumber(px, px < 1 ? 2 : 1)} px`;
 }
 
 /**
  * Slider for the minimum stroke thickness of detected walls. The value is applied when the
  * slider is released: re-running the detection on every step would make dragging sluggish.
  */
-export function WallStrokeControl({ value, auto, metersPerPixel, disabled, onChange }: Props) {
+export function WallStrokeControl({
+  value,
+  auto,
+  metersPerPixel,
+  disabled,
+  vector,
+  onChange,
+}: Props) {
   const current = value ?? auto ?? 4;
-  const max = Math.max(20, Math.ceil((auto ?? current) * 4), Math.ceil(current * 1.5));
+  // The range follows the plan: vector line widths can be fractions of a plan pixel.
+  const base = auto ?? current;
+  const min = Math.min(base / 4, current);
+  const max = Math.max(base * 4, current * 1.5);
+  const step = min / 2;
   const [draft, setDraft] = useState<number | null>(null);
   const shown = draft ?? current;
   const commit = () => {
@@ -32,13 +49,19 @@ export function WallStrokeControl({ value, auto, metersPerPixel, disabled, onCha
   };
   return (
     <span className="wall-stroke">
-      <label title="Čáry tenčí než tato tloušťka (text, kóty, nábytek) se za zeď nepovažují">
-        Min. tloušťka zdi
+      <label
+        title={
+          vector
+            ? 'Zdi jsou v PDF kreslené silnější čarou; tenčí čáry (zařízení, okna, klenby) se za zeď nepovažují'
+            : 'Čáry tenčí než tato tloušťka (text, kóty, nábytek) se za zeď nepovažují'
+        }
+      >
+        {vector ? 'Min. tloušťka čáry zdi' : 'Min. tloušťka zdi'}
         <input
           type="range"
-          min={1}
+          min={min}
           max={max}
-          step={0.5}
+          step={step}
           value={shown}
           disabled={disabled}
           onChange={(e) => setDraft(Number(e.target.value))}

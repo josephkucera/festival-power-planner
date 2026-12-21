@@ -6,6 +6,8 @@ import {
   maskCoverage,
   otsuThreshold,
   prepareInk,
+  removeShort,
+  wallLineWeight,
 } from '../src/domain/wallDetection';
 
 /** White raster with black rectangles drawn on it. */
@@ -122,5 +124,36 @@ describe('wall detection', () => {
     expect([...maskCoverage(mask, 4, 2, 2, 2, 1, 1)]).toEqual([0.75, 0]);
     // Cells smaller than a sample take the sample under their centre.
     expect([...maskCoverage(Uint8Array.from([1, 0]), 2, 1, 0.5, 4, 1, 1)]).toEqual([1, 1, 0, 0]);
+  });
+
+  it('finds the heavy pen of a vector drawing', () => {
+    // Widths measured in a real plan: thin lines, a few odd ones, walls with the heavy pen.
+    const t = wallLineWeight([
+      { width: 0.25, count: 13252 },
+      { width: 0.375, count: 4 },
+      { width: 0.625, count: 1 },
+      { width: 0.8125, count: 924 },
+    ]);
+    expect(t).toBeGreaterThan(0.375);
+    expect(t).toBeLessThan(0.8125);
+    // One pen only, or no clearly heavier group: no walls to find.
+    expect(wallLineWeight([{ width: 0.25, count: 100 }])).toBeNull();
+    expect(
+      wallLineWeight([
+        { width: 0.25, count: 100 },
+        { width: 0.3, count: 100 },
+      ]),
+    ).toBeNull();
+    expect(wallLineWeight([])).toBeNull();
+  });
+
+  it('drops short marks from a line mask', () => {
+    const w = 50;
+    const mask = new Uint8Array(w * 10);
+    for (let x = 0; x < 40; x++) mask[2 * w + x] = 1; // long line
+    mask[7 * w + 3] = 1; // dot
+    for (let x = 10; x < 14; x++) mask[7 * w + x] = 1; // short tick
+    removeShort(mask, w, 10, 8);
+    expect(mask.reduce((a, b) => a + b, 0)).toBe(40);
   });
 });

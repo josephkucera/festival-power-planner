@@ -215,21 +215,27 @@ export function detectWalls(image: InkImage, minThickness: number): Uint8Array {
   return mask;
 }
 
-/** Remove 8-connected components of the mask that are too short or not elongated. */
-function removeCompact(
+interface Component {
+  members: number[];
+  /** Bounding box diagonal in px. */
+  extent: number;
+  /** Highest value of `dist` over the component (0 without `dist`). */
+  maxDist: number;
+}
+
+/** Call `fn` for every 8-connected component of the mask. */
+function forEachComponent(
   mask: Uint8Array,
-  dist: Uint16Array,
   width: number,
   height: number,
-  minThickness: number,
+  dist: Uint16Array | null,
+  fn: (c: Component) => void,
 ) {
   const seen = new Uint8Array(mask.length);
   const stack: number[] = [];
-  const members: number[] = [];
-  const minLength = MIN_LENGTH_FACTOR * Math.max(1, minThickness);
   for (let start = 0; start < mask.length; start++) {
     if (!mask[start] || seen[start]) continue;
-    members.length = 0;
+    const members: number[] = [];
     stack.push(start);
     seen[start] = 1;
     let x0 = width;
@@ -240,7 +246,7 @@ function removeCompact(
     while (stack.length > 0) {
       const i = stack.pop() as number;
       members.push(i);
-      if ((dist[i] ?? 0) > maxDist) maxDist = dist[i] ?? 0;
+      if (dist && (dist[i] ?? 0) > maxDist) maxDist = dist[i] ?? 0;
       const x = i % width;
       const y = (i - x) / width;
       if (x < x0) x0 = x;
@@ -261,13 +267,71 @@ function removeCompact(
         }
       }
     }
-    const extent = Math.hypot(x1 - x0 + 1, y1 - y0 + 1);
+    fn({ members, extent: Math.hypot(x1 - x0 + 1, y1 - y0 + 1), maxDist });
+  }
+}
+
+/** Remove 8-connected components of the mask that are too short or not elongated. */
+function removeCompact(
+  mask: Uint8Array,
+  dist: Uint16Array,
+  width: number,
+  height: number,
+  minThickness: number,
+) {
+  const minLength = MIN_LENGTH_FACTOR * Math.max(1, minThickness);
+  forEachComponent(mask, width, height, dist, ({ members, extent, maxDist }) => {
     const elongation = (extent * extent) / members.length;
     const ownLength = MIN_OWN_LENGTH_FACTOR * thicknessOf(maxDist);
     if (extent < Math.max(minLength, ownLength) || elongation < MIN_ELONGATION) {
       for (const i of members) mask[i] = 0;
     }
+  });
+}
+
+/** Remove components of the mask shorter than `minLength` px (marks, ticks, symbols). */
+export function removeShort(mask: Uint8Array, width: number, height: number, minLength: number) {
+  forEachComponent(mask, width, height, null, ({ members, extent }) => {
+    if (extent < minLength) for (const i of members) mask[i] = 0;
+  });
+}
+
+/** How often a drawing uses one line width. */
+export interface LineWeight {
+  /** Line width in px. */
+  width: number;
+  count: number;
+}
+
+/**
+ * Minimum line width of walls in a vector drawing whose walls are drawn with a heavier pen:
+ * Otsu split of the (log) widths weighted by use into thin and heavy lines, then the
+ * geometric mean of the two groups. Null when there is no clearly heavier group.
+ */
+export function wallLineWeight(weights: readonly LineWeight[]): number | null {
+  const used = weights.filter((w) => w.width > 0 && w.count > 0);
+  const total = used.reduce((s, w) => s + w.count, 0);
+  if (total === 0) return null;
+  const logs = used.map((w) => ({ v: Math.log(w.width), n: w.count })).sort((a, b) => a.v - b.v);
+  let best: { split: number; between: number } | null = null;
+  for (let k = 1; k < logs.length; k++) {
+    const lo = logs.slice(0, k);
+    const hi = logs.slice(k);
+    const w0 = lo.reduce((s, x) => s + x.n, 0);
+    const w1 = hi.reduce((s, x) => s + x.n, 0);
+    const m0 = lo.reduce((s, x) => s + x.v * x.n, 0) / w0;
+    const m1 = hi.reduce((s, x) => s + x.v * x.n, 0) / w1;
+    const between = w0 * w1 * (m1 - m0) ** 2;
+    if (!best || between > best.between) best = { split: k, between };
   }
+  if (!best) return null;
+  const mean = (xs: typeof logs) =>
+    Math.exp(xs.reduce((s, x) => s + x.v * x.n, 0) / xs.reduce((s, x) => s + x.n, 0));
+  const thin = mean(logs.slice(0, best.split));
+  const heavy = mean(logs.slice(best.split));
+  const heavyCount = logs.slice(best.split).reduce((s, x) => s + x.n, 0);
+  if (heavy < thin * MIN_THICK_RATIO || heavyCount < total * 0.01) return null;
+  return Math.sqrt(thin * heavy);
 }
 
 /**

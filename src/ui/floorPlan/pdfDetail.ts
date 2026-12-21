@@ -15,7 +15,7 @@ function base64ToBytes(dataUrl: string): Uint8Array {
   return bytes;
 }
 
-async function documentFor(data: string): Promise<PDFDocumentProxy> {
+export async function documentFor(data: string): Promise<PDFDocumentProxy> {
   if (cached?.data === data) return cached.doc;
   const previous = cached;
   const task = (async () => {

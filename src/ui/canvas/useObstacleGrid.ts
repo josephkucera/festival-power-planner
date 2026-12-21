@@ -5,11 +5,30 @@ import {
   type ObstacleGrid,
   type RoutingSettings,
 } from '../../domain/routing';
-import { detectWalls, maskCoverage } from '../../domain/wallDetection';
+import { maskCoverage } from '../../domain/wallDetection';
 import type { Rect } from '../../domain/geometry';
 import type { FloorPlan } from '../../state/planState';
 import type { Scale } from '../../domain/model';
-import { analyzePlanInk, type PlanInk } from '../floorPlan/obstacles';
+import { analysisScale, analyzeRasterWalls, type WallSource } from '../floorPlan/obstacles';
+import { analyzePdfWalls } from '../floorPlan/pdfWalls';
+
+/** Vector PDFs use their heavy lines; images and scanned PDFs their thick strokes. */
+async function analyzeWalls(plan: FloorPlan): Promise<WallSource> {
+  if (plan.pdfData && plan.page) {
+    const vector = await analyzePdfWalls({
+      data: plan.pdfData,
+      pageNumber: plan.page.number,
+      planWidth: plan.width,
+      planHeight: plan.height,
+      scale: analysisScale(plan.width, plan.height),
+    }).catch((err: unknown) => {
+      console.error('Vector wall detection failed', err);
+      return null;
+    });
+    if (vector) return vector;
+  }
+  return analyzeRasterWalls(plan.src);
+}
 
 /** Thickness of hand-drawn walls in m (or plan px × 3 without a scale). */
 const DRAWN_WALL_M = 0.15;
@@ -19,6 +38,8 @@ export interface Obstacles {
   analyzing: boolean;
   /** Automatically estimated minimum wall stroke in plan px (null if unknown). */
   autoStroke: number | null;
+  /** Walls come from heavy vector lines (PDF) rather than thick raster strokes. */
+  vector: boolean;
 }
 
 /**
@@ -38,15 +59,15 @@ export function useObstacleGrid(
   const rows = floorPlan ? Math.ceil(floorPlan.height / cell) : 0;
   const src = floorPlan && routing.autoDetect ? floorPlan.src : null;
 
-  const [analyzed, setAnalyzed] = useState<{ src: string; ink: PlanInk } | null>(null);
+  const [analyzed, setAnalyzed] = useState<{ src: string; ink: WallSource } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!src) return;
+    if (!src || !floorPlan) return;
     let cancelled = false;
     // Let the UI paint first; analysing a large plan takes a moment.
     const timer = setTimeout(() => {
-      analyzePlanInk(src).then(
+      analyzeWalls(floorPlan).then(
         (ink) => {
           if (!cancelled) setAnalyzed({ src, ink });
         },
@@ -60,18 +81,19 @@ export function useObstacleGrid(
       cancelled = true;
       clearTimeout(timer);
     };
+    // Re-analyse only for another plan image (src identifies it).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
 
   const ink = analyzed && analyzed.src === src ? analyzed.ink : null;
   const analyzing = src !== null && ink === null && failed !== src;
-  const autoStroke = ink?.image.autoThickness != null ? ink.image.autoThickness / ink.scale : null;
+  const autoStroke = ink?.autoStroke ?? null;
   const stroke = routing.wallStroke ?? autoStroke;
 
   const coverage = useMemo(() => {
     if (!ink || stroke === null) return null;
-    const { image, scale: s } = ink;
-    const mask = detectWalls(image, stroke * s);
-    return maskCoverage(mask, image.width, image.height, s, cols, rows, cell);
+    const mask = ink.detect(stroke);
+    return maskCoverage(mask, ink.width, ink.height, ink.scale, cols, rows, cell);
   }, [ink, stroke, cols, rows, cell]);
 
   const grid = useMemo(() => {
@@ -88,5 +110,5 @@ export function useObstacleGrid(
     });
   }, [floorPlan, analyzing, src, coverage, cols, rows, cell, mpp, routing, cropRegions]);
 
-  return { grid, analyzing, autoStroke };
+  return { grid, analyzing, autoStroke, vector: ink?.kind === 'vector' };
 }
