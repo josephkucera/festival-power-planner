@@ -25,6 +25,12 @@ import {
   type ConnectProblem,
 } from '../domain/branches';
 import { bomToCsv, buildBom } from '../domain/bom';
+import {
+  buildInventory,
+  consumersToCsv,
+  distributorsToCsv,
+  sourcesToCsv,
+} from '../domain/inventory';
 import { findConnector, type Catalog } from '../domain/catalog';
 import { catalogUsage, resetCatalog } from '../domain/catalogEdit';
 import {
@@ -728,6 +734,10 @@ export function App() {
     const crossings = wallCrossingIssues(obstacles.grid, state.nodes, state.branches);
     return crossings.length > 0 ? { ...base, issues: [...base.issues, ...crossings] } : base;
   }, [catalog, state.nodes, state.branches, scale, obstacles.grid]);
+  const inventory = useMemo(
+    () => buildInventory(catalog, state.nodes, state.branches, analysis, library.types),
+    [catalog, state.nodes, state.branches, analysis, library.types],
+  );
   const crossingIds = analysis.issues
     .filter((i) => i.code === 'crosses-wall' && i.branchId)
     .map((i) => i.branchId as Id);
@@ -897,8 +907,8 @@ export function App() {
             Stránka {floorPlan.page.number}/{floorPlan.page.count}
           </button>
         )}
-        <button onClick={() => setBomOpen(true)} disabled={state.branches.length === 0}>
-          Seznam kabelů
+        <button onClick={() => setBomOpen(true)} disabled={state.nodes.length === 0}>
+          Seznamy
         </button>
         <button
           onClick={() => setFitRequest((n) => n + 1)}
@@ -1322,6 +1332,7 @@ export function App() {
         <BomDialog
           catalog={catalog}
           bom={bom}
+          inventory={inventory}
           unresolved={bom.unresolvedBranchIds.map((id) =>
             issueSubject(
               { severity: 'info', code: 'cable-too-long', branchId: id },
@@ -1329,13 +1340,24 @@ export function App() {
               state.branches,
             ),
           )}
-          onCsv={() =>
+          onCsv={(kind) => {
+            const [suffix, csv] =
+              kind === 'sources'
+                ? ['pripojky', sourcesToCsv(catalog, inventory.sources)]
+                : kind === 'distributors'
+                  ? ['rozvadece', distributorsToCsv(catalog, inventory.distributors)]
+                  : kind === 'consumers'
+                    ? [
+                        'spotrebice',
+                        consumersToCsv(catalog, inventory.consumers, inventory.consumerTypes),
+                      ]
+                    : ['kabely', bomToCsv(catalog, bom)];
             downloadFile(
-              projectFileName(state).replace('.fpp.json', '-kabely.csv'),
-              bomToCsv(catalog, bom),
+              projectFileName(state).replace('.fpp.json', `-${suffix}.csv`),
+              csv,
               'text/csv;charset=utf-8',
-            )
-          }
+            );
+          }}
           onPrint={() => {
             setBomOpen(false);
             requestPrint();
@@ -1349,6 +1371,7 @@ export function App() {
         state={state}
         analysis={analysis}
         bom={bom}
+        inventory={inventory}
         image={printJob?.image ?? null}
         issueSubject={nameOfIssue}
       />

@@ -1,6 +1,7 @@
 import { branchCables } from './branches';
 import type { Catalog } from './catalog';
 import { findCableType, findConnector } from './catalog';
+import { csvNumber, toCsv } from './csv';
 import type { Branch, Id, PlanNode, Scale } from './model';
 
 /** One line of the cable list: identical pieces grouped together. */
@@ -86,12 +87,6 @@ export function buildBom(
   return { lines, metersByCableType, pieceCount, unresolvedBranchIds };
 }
 
-const csvNumber = (n: number) => String(n).replace('.', ',');
-
-function csvCell(value: string): string {
-  return /[;"\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-}
-
 /**
  * CSV for Czech spreadsheet apps: semicolon separator, decimal comma, UTF-8 BOM, CRLF lines.
  */
@@ -111,5 +106,5 @@ export function bomToCsv(catalog: Catalog, bom: Bom): string {
       csvNumber(line.length * line.count),
     ]);
   }
-  return '\uFEFF' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
+  return toCsv(rows);
 }

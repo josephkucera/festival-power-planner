@@ -997,3 +997,7 @@ kbd {
   height: 1.25em;
   vertical-align: -0.25em;
 }
+
+table.bom + table.bom {
+  margin-top: 18px;
+}

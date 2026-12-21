@@ -1,33 +1,74 @@
+import { useState } from 'react';
 import type { Bom } from '../domain/bom';
 import type { Catalog } from '../domain/catalog';
+import type { Inventory } from '../domain/inventory';
 import { BomTable } from './BomTable';
+import { ConsumersTable, DistributorsTable, SourcesTable } from './InventoryTables';
+
+export type ListKind = 'cables' | 'sources' | 'distributors' | 'consumers';
+
+const TABS: { id: ListKind; label: string }[] = [
+  { id: 'cables', label: 'Kabely' },
+  { id: 'sources', label: 'Přípojky' },
+  { id: 'distributors', label: 'Rozvaděče' },
+  { id: 'consumers', label: 'Spotřebiče' },
+];
 
 interface Props {
   catalog: Catalog;
   bom: Bom;
+  inventory: Inventory;
   /** Names of branches whose cables are unknown. */
   unresolved: string[];
-  onCsv: () => void;
+  onCsv: (kind: ListKind) => void;
   onPrint: () => void;
   onClose: () => void;
 }
 
-export function BomDialog({ catalog, bom, unresolved, onCsv, onPrint, onClose }: Props) {
+/** Lists of cables, sources, boards and consumers, each exportable to CSV. */
+export function BomDialog({ catalog, bom, inventory, unresolved, onCsv, onPrint, onClose }: Props) {
+  const [tab, setTab] = useState<ListKind>('cables');
+  const count: Record<ListKind, number> = {
+    cables: bom.pieceCount,
+    sources: inventory.sources.length,
+    distributors: inventory.distributors.length,
+    consumers: inventory.consumers.length,
+  };
   return (
     <div className="dialog-backdrop" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="dialog dialog-wide" role="dialog" aria-labelledby="bom-title">
-        <h2 id="bom-title">Seznam kabelů</h2>
+        <h2 id="bom-title">Seznamy</h2>
+        <div className="tabs" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              className={tab === t.id ? 'active' : ''}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label} ({count[t.id]})
+            </button>
+          ))}
+        </div>
         <div className="dialog-scroll">
-          <BomTable catalog={catalog} bom={bom} />
-          {unresolved.length > 0 && (
-            <p className="warning small">
-              Bez určených kabelů (chybí měřítko nebo je trasa příliš dlouhá):{' '}
-              {unresolved.join(', ')}.
-            </p>
+          {tab === 'cables' && (
+            <>
+              <BomTable catalog={catalog} bom={bom} />
+              {unresolved.length > 0 && (
+                <p className="warning small">
+                  Bez určených kabelů (chybí měřítko nebo je trasa příliš dlouhá):{' '}
+                  {unresolved.join(', ')}.
+                </p>
+              )}
+            </>
           )}
+          {tab === 'sources' && <SourcesTable catalog={catalog} inventory={inventory} />}
+          {tab === 'distributors' && <DistributorsTable catalog={catalog} inventory={inventory} />}
+          {tab === 'consumers' && <ConsumersTable catalog={catalog} inventory={inventory} />}
         </div>
         <div className="dialog-actions">
-          <button onClick={onCsv} disabled={bom.lines.length === 0}>
+          <button onClick={() => onCsv(tab)} disabled={count[tab] === 0}>
             Stáhnout CSV
           </button>
           <button onClick={onPrint}>Tisk / PDF</button>
