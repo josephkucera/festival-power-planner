@@ -980,3 +980,14 @@ kbd {
 .walls-controls input[type='range'] {
   width: 110px;
 }
+
+.wall-stroke {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wall-stroke-value {
+  min-width: 6.5em;
+  font-variant-numeric: tabular-nums;
+}

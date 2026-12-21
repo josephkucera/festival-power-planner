@@ -205,12 +205,12 @@ describe('routing state', () => {
       type: 'passageAdded',
       rect: { x: 0, y: 0, width: 5, height: 5 },
     });
-    state = planReducer(state, { type: 'routingChanged', patch: { sensitivity: 0.8 } });
+    state = planReducer(state, { type: 'routingChanged', patch: { wallStroke: 8 } });
     expect(state.routing.walls).toHaveLength(1);
     expect(state.routing.passages).toHaveLength(1);
-    expect(state.routing.sensitivity).toBe(0.8);
+    expect(state.routing.wallStroke).toBe(8);
     state = planReducer(state, { type: 'wallRemoved', index: 0 });
     state = planReducer(state, { type: 'passageRemoved', index: 0 });
-    expect(state.routing).toEqual({ ...DEFAULT_ROUTING, sensitivity: 0.8 });
+    expect(state.routing).toEqual({ ...DEFAULT_ROUTING, wallStroke: 8 });
   });
 });

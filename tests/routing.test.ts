@@ -3,8 +3,6 @@ import type { Point } from '../src/domain/model';
 import {
   buildObstacleGrid,
   crossesWall,
-  darknessByCell,
-  darknessThreshold,
   findCellPath,
   gridCellPx,
   routeAroundWalls,
@@ -17,16 +15,15 @@ import { polylineLength } from '../src/domain/geometry';
 function gridFrom(map: string[]): ObstacleGrid {
   const rows = map.length;
   const cols = map[0]?.length ?? 0;
-  const darkness = new Float32Array(cols * rows);
+  const coverage = new Float32Array(cols * rows);
   map.forEach((line, r) =>
-    [...line].forEach((ch, c) => (darkness[r * cols + c] = ch === '#' ? 1 : 0)),
+    [...line].forEach((ch, c) => (coverage[r * cols + c] = ch === '#' ? 1 : 0)),
   );
   const grid = buildObstacleGrid({
     cols,
     rows,
     cell: 10,
-    darkness,
-    sensitivity: 0.5,
+    coverage,
     passages: [],
     walls: [],
     wallThickness: 0,
@@ -46,30 +43,18 @@ const at = (c: number, r: number): Point => ({ x: c * 10 + 5, y: r * 10 + 5 });
 const ROOM = ['..........', '.....#....', '.....#....', '.....#....', '.....#....', '..........'];
 
 describe('wall detection', () => {
-  it('averages dark samples per cell', () => {
-    // 2×1 cells, 2×2 samples each: left cell 3/4 dark, right cell 1/4 dark.
-    const samples = Uint8Array.from([1, 1, 0, 0, 1, 0, 0, 1]);
-    expect([...darknessByCell(samples, 2, 1, 2)]).toEqual([0.75, 0.25]);
-  });
-
-  it('detects more as walls with higher sensitivity', () => {
-    expect(darknessThreshold(1)).toBeLessThan(darknessThreshold(0));
-    const darkness = Float32Array.from([0.3, 0.6]);
-    const build = (sensitivity: number) =>
-      buildObstacleGrid({
-        cols: 2,
-        rows: 1,
-        cell: 10,
-        darkness,
-        sensitivity,
-        passages: [],
-        walls: [],
-        wallThickness: 0,
-        cropRegions: [],
-      }).walls;
-    expect([...build(0.5)]).toEqual([0, 1]);
-    expect([...build(1)]).toEqual([1, 1]);
-    expect([...build(0)]).toEqual([0, 0]);
+  it('marks cells partly covered by a detected wall', () => {
+    const grid = buildObstacleGrid({
+      cols: 3,
+      rows: 1,
+      cell: 10,
+      coverage: Float32Array.from([0.05, 0.1, 1]),
+      passages: [],
+      walls: [],
+      wallThickness: 0,
+      cropRegions: [],
+    });
+    expect([...grid.walls]).toEqual([0, 1, 1]);
   });
 
   it('applies passages, drawn walls and the crop area', () => {
@@ -77,8 +62,7 @@ describe('wall detection', () => {
       cols: 4,
       rows: 1,
       cell: 10,
-      darkness: Float32Array.from([1, 1, 0, 0]),
-      sensitivity: 0.5,
+      coverage: Float32Array.from([1, 1, 0, 0]),
       passages: [{ x: 0, y: 0, width: 10, height: 10 }],
       walls: [
         [

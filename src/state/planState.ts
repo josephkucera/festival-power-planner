@@ -197,7 +197,7 @@ export const planHistoryReducer = withHistory(planReducer, {
   coalesceKey: (a) => {
     if (a.type === 'nodeUpdated') return `node:${a.node.id}`;
     if (a.type === 'branchUpdated') return `branch:${a.branch.id}`;
-    // Dragging a sensitivity slider is one step.
+    // Dragging a slider is one step.
     if (a.type === 'routingChanged') return `routing:${Object.keys(a.patch).join(',')}`;
     return null;
   },

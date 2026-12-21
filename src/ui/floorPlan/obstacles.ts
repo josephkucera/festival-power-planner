@@ -1,26 +1,21 @@
-import { darknessByCell } from '../../domain/routing';
+import { prepareInk, type InkImage } from '../../domain/wallDetection';
 import { loadImageElement } from './loadFloorPlan';
 
-/** Luminance below which a sample counts as dark drawing (0–255). */
-const DARK_LUMINANCE = 110;
-/** Canvas side limit for sampling. */
-const MAX_SIDE = 4096;
+/** Longest side of the analysed raster in px. */
+const MAX_SIDE = 2500;
 
-/**
- * Darkness (0–1) of each grid cell of a floor plan image. The image is sampled at up to
- * 4×4 samples per cell; each sample is dark or light.
- */
-export async function sampleDarkness(
-  src: string,
-  cols: number,
-  rows: number,
-  /** Cell size in image px. */
-  cell: number,
-): Promise<Float32Array> {
+export interface PlanInk {
+  image: InkImage;
+  /** Raster px per plan px. */
+  scale: number;
+}
+
+/** Analyse a floor plan image for wall detection (ink mask and stroke statistics). */
+export async function analyzePlanInk(src: string): Promise<PlanInk> {
   const img = await loadImageElement(src);
-  const factor = Math.max(1, Math.min(4, Math.floor(MAX_SIDE / cols), Math.floor(MAX_SIDE / rows)));
-  const width = cols * factor;
-  const height = rows * factor;
+  const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  const width = Math.max(1, Math.round(img.naturalWidth * scale));
+  const height = Math.max(1, Math.round(img.naturalHeight * scale));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -30,15 +25,13 @@ export async function sampleDarkness(
   ctx.fillRect(0, 0, width, height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  // The grid may extend past the image by part of a cell; keep the image scale exact.
-  const samplesPerPx = factor / cell;
-  ctx.drawImage(img, 0, 0, img.naturalWidth * samplesPerPx, img.naturalHeight * samplesPerPx);
+  ctx.drawImage(img, 0, 0, width, height);
   const { data } = ctx.getImageData(0, 0, width, height);
-  const samples = new Uint8Array(width * height);
-  for (let i = 0, j = 0; j < samples.length; i += 4, j++) {
-    const lum =
-      0.299 * (data[i] ?? 255) + 0.587 * (data[i + 1] ?? 255) + 0.114 * (data[i + 2] ?? 255);
-    samples[j] = lum < DARK_LUMINANCE ? 1 : 0;
+  const lum = new Uint8Array(width * height);
+  for (let i = 0, j = 0; j < lum.length; i += 4, j++) {
+    lum[j] = Math.round(
+      0.299 * (data[i] ?? 255) + 0.587 * (data[i + 1] ?? 255) + 0.114 * (data[i + 2] ?? 255),
+    );
   }
-  return darknessByCell(samples, cols, rows, factor);
+  return { image: prepareInk(lum, width, height), scale };
 }

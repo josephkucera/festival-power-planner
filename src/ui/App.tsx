@@ -50,6 +50,7 @@ import { CatalogDialog } from './CatalogDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { MOD_KEY } from './shortcuts';
 import { useObstacleGrid } from './canvas/useObstacleGrid';
+import { WallStrokeControl } from './WallStrokeControl';
 import { routeAroundWalls } from '../domain/routing';
 import { wallCrossingIssues } from '../domain/analysis';
 import type { WallMode } from './tools';
@@ -973,23 +974,15 @@ export function App() {
                     />
                     Rozpoznat zdi
                   </label>
-                  <label title="Vyšší citlivost označí za zeď i slabší čáry">
-                    Citlivost
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={state.routing.sensitivity}
-                      disabled={!state.routing.autoDetect}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'routingChanged',
-                          patch: { sensitivity: Number(e.target.value) },
-                        })
-                      }
-                    />
-                  </label>
+                  <WallStrokeControl
+                    value={state.routing.wallStroke}
+                    auto={obstacles.autoStroke}
+                    metersPerPixel={scale?.metersPerPixel ?? null}
+                    disabled={!state.routing.autoDetect || obstacles.analyzing}
+                    onChange={(wallStroke) =>
+                      dispatch({ type: 'routingChanged', patch: { wallStroke } })
+                    }
+                  />
                   <label
                     title={
                       scale

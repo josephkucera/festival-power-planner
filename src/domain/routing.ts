@@ -4,9 +4,8 @@ import type { Point } from './model';
 /**
  * Obstacle grid over the floor plan and cable routing around walls.
  *
- * The plan is divided into square cells (`cell` plan px). A cell is a wall when enough of it
- * is covered by dark drawing: thick walls fill whole cells, while thin lines (text, dimension
- * lines, furniture outlines) cover only a small part of a cell and stay passable.
+ * The plan is divided into square cells (`cell` plan px). A cell is a wall when part of it
+ * is covered by a detected wall (see wallDetection.ts) or by a hand-drawn wall.
  */
 export interface ObstacleGrid {
   cols: number;
@@ -23,8 +22,11 @@ export interface ObstacleGrid {
 export interface RoutingSettings {
   /** Detect walls from the floor plan image. */
   autoDetect: boolean;
-  /** 0–1; higher detects more (thinner or lighter) lines as walls. */
-  sensitivity: number;
+  /**
+   * Minimum stroke thickness of detected walls in plan px; thinner lines (text, dimensions,
+   * furniture) are ignored. Null = estimated from the plan.
+   */
+  wallStroke: number | null;
   /** Grid cell size in m (≈ thinnest wall that is still detected). */
   cellSize: number;
   /** Route newly drawn cables around walls automatically. */
@@ -37,7 +39,7 @@ export interface RoutingSettings {
 
 export const DEFAULT_ROUTING: RoutingSettings = {
   autoDetect: true,
-  sensitivity: 0.5,
+  wallStroke: null,
   cellSize: 0.1,
   autoRoute: true,
   walls: [],
@@ -63,37 +65,8 @@ export function gridCellPx(
   return cell;
 }
 
-/**
- * Average darkness (0–1) of each cell from a binary sample image of `cols·factor` ×
- * `rows·factor` samples (1 = dark).
- */
-export function darknessByCell(
-  samples: Uint8Array,
-  cols: number,
-  rows: number,
-  factor: number,
-): Float32Array {
-  const width = cols * factor;
-  const result = new Float32Array(cols * rows);
-  for (let y = 0; y < rows * factor; y++) {
-    const row = Math.floor(y / factor) * cols;
-    const offset = y * width;
-    for (let x = 0; x < width; x++) {
-      if (samples[offset + x]) {
-        const i = row + Math.floor(x / factor);
-        result[i] = (result[i] ?? 0) + 1;
-      }
-    }
-  }
-  const n = factor * factor;
-  for (let i = 0; i < result.length; i++) result[i] = (result[i] ?? 0) / n;
-  return result;
-}
-
-/** Darkness from which a cell is a wall, for a sensitivity of 0–1. */
-export function darknessThreshold(sensitivity: number): number {
-  return 0.85 - 0.7 * Math.min(1, Math.max(0, sensitivity));
-}
+/** Share of a cell covered by a detected wall from which the cell is a wall. */
+export const WALL_COVERAGE = 0.1;
 
 export function emptyGrid(cols: number, rows: number, cell: number): ObstacleGrid {
   return {
@@ -118,20 +91,19 @@ export function buildObstacleGrid(params: {
   cols: number;
   rows: number;
   cell: number;
-  darkness: Float32Array | null;
-  sensitivity: number;
+  /** Share of each cell covered by detected walls (0–1), null without detection. */
+  coverage: Float32Array | null;
   passages: readonly Rect[];
   walls: readonly Point[][];
   /** Wall line thickness in plan px. */
   wallThickness: number;
   cropRegions: readonly Rect[];
 }): ObstacleGrid {
-  const { cols, rows, cell, darkness, sensitivity, passages, walls, cropRegions } = params;
+  const { cols, rows, cell, coverage, passages, walls, cropRegions } = params;
   const grid = emptyGrid(cols, rows, cell);
-  if (darkness) {
-    const threshold = darknessThreshold(sensitivity);
+  if (coverage) {
     for (let i = 0; i < grid.walls.length; i++) {
-      if ((darkness[i] ?? 0) >= threshold) grid.walls[i] = 1;
+      if ((coverage[i] ?? 0) >= WALL_COVERAGE) grid.walls[i] = 1;
     }
   }
   for (const rect of passages) forCellsIn(grid, rect, (i) => (grid.walls[i] = 0));

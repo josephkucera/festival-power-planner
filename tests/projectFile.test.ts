@@ -129,12 +129,19 @@ describe('project file', () => {
             { x: 3, y: 4 },
           ],
         ],
-        sensitivity: 0.7,
+        wallStroke: 6,
       },
     };
     const parsed = parseProject(catalog, JSON.parse(JSON.stringify(withWalls)));
     expect(parsed.ok && parsed.state.routing.walls).toHaveLength(1);
-    expect(parsed.ok && parsed.state.routing.sensitivity).toBe(0.7);
+    expect(parsed.ok && parsed.state.routing.wallStroke).toBe(6);
+    // The former sensitivity setting is dropped; the wall stroke is estimated again.
+    const legacy = parseProject(catalog, {
+      ...file,
+      routing: { ...file.routing, wallStroke: undefined, sensitivity: 0.7 },
+    });
+    expect(legacy.ok && legacy.state.routing.wallStroke).toBeNull();
+    expect(legacy.ok && 'sensitivity' in legacy.state.routing).toBe(false);
     const old = parseProject(catalog, { ...file, routing: undefined });
     expect(old.ok && old.state.routing.autoRoute).toBe(true);
     expect(parseProject(catalog, { ...file, routing: { walls: 'x' } })).toMatchObject({

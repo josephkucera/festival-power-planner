@@ -185,7 +185,8 @@ function parseRouting(v: unknown): RoutingSettings | null {
   if (!Array.isArray(passages) || !passages.every(isRect)) return null;
   return {
     autoDetect: bool(v.autoDetect, DEFAULT_ROUTING.autoDetect),
-    sensitivity: Math.min(1, Math.max(0, num(v.sensitivity, DEFAULT_ROUTING.sensitivity))),
+    // Older files carry a `sensitivity` instead; it no longer applies.
+    wallStroke: isNum(v.wallStroke) && v.wallStroke > 0 ? v.wallStroke : null,
     cellSize: num(v.cellSize, DEFAULT_ROUTING.cellSize) > 0 ? num(v.cellSize, 0.1) : 0.1,
     autoRoute: bool(v.autoRoute, DEFAULT_ROUTING.autoRoute),
     walls: walls as Point[][],
