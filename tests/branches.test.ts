@@ -65,9 +65,9 @@ describe('resolveConnection', () => {
     expect(feed).toMatchObject({
       from: { nodeId: 'src' },
       to: { nodeId: 'rb' },
-      fromConnectorId: 'cee-400-63',
+      fromConnectorId: 'cee-400-32',
       toConnectorId: 'cee-400-32',
-      cableTypeId: 'h07rnf-5g10',
+      cableTypeId: 'h07rnf-5g4',
     });
   });
 
@@ -137,8 +137,9 @@ describe('resolveConnection', () => {
     });
   });
 
-  it('feeds a 1-phase consumer preferably from a 1-phase socket', () => {
+  it('never feeds a plug from a socket of another type (no adapters)', () => {
     const cee = board.outputs.find((o) => o.socketConnectorId === 'cee-400-16');
+
     const schukoOnlyTaken = board.outputs
       .filter((o) => o.socketConnectorId === 'schuko-230-16')
       .map((o, i) =>
@@ -149,7 +150,7 @@ describe('resolveConnection', () => {
           route: [],
         }),
       );
-    // With all Schuko outputs taken, a kettle may still use the 3-phase socket (adapter).
+    // With all Schuko outputs taken, the free CEE socket does not fit the kettle's Schuko plug.
     const kettle2 = createConsumerFromType(catalog, kettle, {
       id: 'k2',
       name: 'K2',
@@ -162,7 +163,16 @@ describe('resolveConnection', () => {
       'rb',
       'k2',
     );
-    expect(r).toEqual({ ok: true, from: { nodeId: 'rb', outputId: cee?.id } });
+    expect(r).toEqual({ ok: false, problem: 'no-suitable-output' });
+    const forced = resolveConnection(
+      catalog,
+      [...nodes, kettle2],
+      [feed, ...schukoOnlyTaken],
+      'rb',
+      'k2',
+      cee?.id,
+    );
+    expect(forced).toEqual({ ok: false, problem: 'connector-mismatch' });
   });
 
   it('never feeds a plug from a socket with a lower rating', () => {
@@ -184,11 +194,16 @@ describe('resolveConnection', () => {
       ok: false,
       problem: 'current-mismatch',
     });
-    // A stronger socket may feed a smaller plug (adapter), e.g. the 63 A source.
+    // A stronger socket of another type is refused too: a 63 A source for the 32 A input.
+    const strong = { ...source, id: 'strong', connectorId: 'cee-400-63' };
+    expect(resolveConnection(catalog, [strong, board], [], 'strong', 'rb')).toEqual({
+      ok: false,
+      problem: 'connector-mismatch',
+    });
     expect(resolveConnection(catalog, nodes, [], 'src', 'rb').ok).toBe(true);
   });
 
-  it('picks the smallest socket that is strong enough', () => {
+  it('picks the socket of the same type as the input plug', () => {
     const big: Distributor = {
       ...board,
       id: 'big',

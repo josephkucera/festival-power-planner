@@ -25,10 +25,10 @@ describe('sources', () => {
     expect(createSource(catalog, params)).toEqual({
       kind: 'source',
       ...params,
-      connectorId: 'cee-400-63',
+      connectorId: 'cee-400-32',
       voltage: 400,
       phases: 3,
-      maxCurrent: 63,
+      maxCurrent: 32,
     });
   });
 

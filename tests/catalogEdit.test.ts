@@ -103,7 +103,7 @@ describe('catalog usage', () => {
       ],
       exampleConsumerTypes.slice(0, 1),
     );
-    expect(usage.connectors.get('cee-400-63')).toBe(2);
+    expect(usage.connectors.get('cee-400-32')).toBe(2);
     expect(usage.connectors.get(exampleConsumerTypes[0]?.plugConnectorId ?? '')).toBeGreaterThan(0);
     expect(usage.defaultConnectors.has(catalog.defaults.consumerPlugConnectorId)).toBe(true);
   });

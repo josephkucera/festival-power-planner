@@ -59,15 +59,15 @@ describe('buildBom', () => {
     expect(bom.lines.map((l) => [l.cableTypeId, l.socketConnectorId, l.length, l.count])).toEqual([
       ['h07rnf-3g1.5', 'schuko-230-16', 5, 3],
       ['h07rnf-3g1.5', 'schuko-230-16', 10, 1],
-      ['h07rnf-5g10', 'cee-400-32', 25, 1],
+      ['h07rnf-5g4', 'cee-400-32', 25, 1],
     ]);
     expect(bom.pieceCount).toBe(5);
     expect(bom.metersByCableType.get('h07rnf-3g1.5')).toBe(25);
   });
 
   it('gives the last piece the connector the load needs', () => {
-    const feed = bom.lines.find((l) => l.cableTypeId === 'h07rnf-5g10');
-    expect(feed).toMatchObject({ plugConnectorId: 'cee-400-63', socketConnectorId: 'cee-400-32' });
+    const feed = bom.lines.find((l) => l.cableTypeId === 'h07rnf-5g4');
+    expect(feed).toMatchObject({ plugConnectorId: 'cee-400-32', socketConnectorId: 'cee-400-32' });
   });
 
   it('lists branches without a scale as unresolved, except manual pieces', () => {

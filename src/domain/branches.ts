@@ -55,7 +55,9 @@ export type ConnectProblem =
   | 'phase-mismatch'
   /** The chosen socket is rated for less current than the input plug. */
   | 'current-mismatch'
-  /** The board has free outputs, but none can feed this input (phases or rating). */
+  /** The chosen socket is a different connector type than the input plug (no adapters). */
+  | 'connector-mismatch'
+  /** The board has free outputs, but none can feed this input (connector type). */
   | 'no-suitable-output'
   | 'cycle';
 
@@ -78,17 +80,18 @@ export function freeOutputs(distributor: Distributor, branches: readonly Branch[
   );
 }
 
-export type SupplyProblem = 'phase' | 'current';
+export type SupplyProblem = 'phase' | 'current' | 'connector';
 
 /**
- * Why a socket cannot feed an input, or null if it can. A 3-phase input (consumer or board)
- * cannot run from a 1-phase socket, and a socket rated below the input plug (e.g. a 16 A
- * socket for a 32 A plug) cannot feed it. A 1-phase input on a 3-phase socket, or a smaller
- * plug on a stronger socket, works with an adapter.
+ * Why a socket cannot feed an input, or null if it can. A cable has the same connector type at
+ * both ends, so the socket must be the same type as the input plug: adapters are not planned.
+ * The reason is reported as specifically as possible: a 3-phase input on a 1-phase socket, a
+ * socket rated below the plug (e.g. 16 A for a 32 A plug), otherwise a different type.
  */
 export function supplyProblem(socket: ConnectorSpec, input: ConnectorSpec): SupplyProblem | null {
   if (input.phases === 3 && socket.phases === 1) return 'phase';
   if (socket.ratedCurrent < input.ratedCurrent) return 'current';
+  if (socket.id !== input.id) return 'connector';
   return null;
 }
 
@@ -97,9 +100,8 @@ export function canSupply(socket: ConnectorSpec, input: ConnectorSpec): boolean 
 }
 
 /**
- * Free output of a board for an input: the same socket type first, then a socket with the
- * same phases and voltage, then any socket that can feed the input; among equals the one
- * with the smallest rating. Null if none can.
+ * Free output of a board whose socket matches the input plug (the first one). Without a known
+ * input, the first free output. Null if none can feed the input.
  */
 export function pickOutput(
   catalog: Catalog,
@@ -110,26 +112,12 @@ export function pickOutput(
   const free = freeOutputs(distributor, branches);
   const input = catalog.connectors.find((c) => c.id === endConnectorId);
   if (!input) return free[0] ?? null;
-  const socketOf = (o: DistributorOutput) =>
-    catalog.connectors.find((c) => c.id === o.socketConnectorId);
-  const rank = (o: DistributorOutput): number => {
-    const socket = socketOf(o);
-    if (!socket || !canSupply(socket, input)) return Infinity;
-    if (socket.id === input.id) return 0;
-    if (socket.phases === input.phases && socket.voltage === input.voltage) return 1;
-    return 2;
-  };
-  let best: DistributorOutput | null = null;
-  let bestRank = Infinity;
-  for (const o of free) {
-    // Rating as a fraction keeps the category order and prefers the smallest adequate socket.
-    const r = rank(o) + (socketOf(o)?.ratedCurrent ?? 0) / 1e4;
-    if (r < bestRank) {
-      best = o;
-      bestRank = r;
-    }
-  }
-  return best;
+  return (
+    free.find((o) => {
+      const socket = catalog.connectors.find((c) => c.id === o.socketConnectorId);
+      return socket !== undefined && canSupply(socket, input);
+    }) ?? null
+  );
 }
 
 export type ConnectResult =
@@ -158,7 +146,13 @@ export function resolveConnection(
     const socket = catalog.connectors.find((c) => c.id === socketId);
     if (!socket || !input) return null;
     const p = supplyProblem(socket, input);
-    return p === 'phase' ? 'phase-mismatch' : p === 'current' ? 'current-mismatch' : null;
+    return p === 'phase'
+      ? 'phase-mismatch'
+      : p === 'current'
+        ? 'current-mismatch'
+        : p === 'connector'
+          ? 'connector-mismatch'
+          : null;
   };
 
   if (start.kind === 'source') {

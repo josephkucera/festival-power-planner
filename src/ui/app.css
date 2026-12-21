@@ -615,8 +615,30 @@ button.danger {
   background: #f1f8ff;
 }
 
+.issue-priority {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.issue-priority-error {
+  color: #c92a2a;
+}
+
+.issue-priority-warning {
+  color: #e67700;
+}
+
+.issue-priority-info {
+  color: #1864ab;
+}
+
 .statusbar .status-error {
   color: #c92a2a;
+}
+
+.statusbar .status-info {
+  color: #1864ab;
 }
 
 .statusbar .status-warning {

@@ -108,17 +108,16 @@ describe('analyzeNetwork – load flow', () => {
   });
 
   it('uses the weakest of breaker, cable and connector as the limit', () => {
-    // Feed: source 63 A, cable 5G10 63 A, connectors 63 → 32 A
-    expect(a.branches.get('P-R')).toMatchObject({ limit: 32, limitedBy: 'connector' });
+    // Feed: source 32 A, cable 5G4 32 A, connectors 32 A → breaker wins ties (listed first)
+    expect(a.branches.get('P-R')).toMatchObject({ limit: 32, limitedBy: 'breaker' });
     // Kettle: B16 breaker, 3G1,5 16 A, Schuko 16 A → breaker wins ties (listed first)
     expect(a.branches.get('R-K1')).toMatchObject({ limit: 16, limitedBy: 'breaker' });
   });
 
-  it('flags imbalance on source and board and the 63 A → 32 A connector change', () => {
+  it('flags imbalance on source and board', () => {
     expect(a.issues.map((i) => [i.code, i.nodeId ?? i.branchId])).toEqual([
       ['phase-imbalance', 'P'],
       ['phase-imbalance', 'R'],
-      ['connector-mismatch', 'P-R'],
     ]);
   });
 });
@@ -141,8 +140,38 @@ describe('analyzeNetwork – problems', () => {
       expect.objectContaining({ code: 'consumer-over-plug', nodeId: 'K1' }),
     );
     expect(issues).toContainEqual(
-      expect.objectContaining({ code: 'branch-near-limit', branchId: 'R-K2' }),
+      expect.objectContaining({ code: 'branch-near-limit', branchId: 'R-K2', severity: 'info' }),
     );
+  });
+
+  it('ranks problems: unconnected and overloaded high, imbalance medium, unused low', () => {
+    const r = board('R', ['schuko-230-16', 'schuko-230-16']);
+    const lonelyBoard = board('R2', ['schuko-230-16'], at(500, 0));
+    const spare = createSource(catalog, { id: 'P2', name: 'P2', position: at(0, 300) });
+    const nodes: PlanNode[] = [
+      source,
+      spare,
+      r,
+      lonelyBoard,
+      kettle('K1', 3910),
+      kettle('K2', 3000),
+      kettle('K3'),
+    ];
+    const branches = wire(nodes, [
+      ['P', 'R'],
+      ['R', 'K1', 'R-o0'],
+      ['R', 'K2', 'R-o1'],
+    ]);
+    const severity = (code: string, id: string) =>
+      analyzeNetwork(catalog, nodes, branches, null).issues.find(
+        (i) => i.code === code && (i.nodeId ?? i.branchId) === id,
+      )?.severity;
+    expect(severity('consumer-unconnected', 'K3')).toBe('error');
+    expect(severity('distributor-unconnected', 'R2')).toBe('error');
+    expect(severity('branch-overload', 'R-K1')).toBe('error');
+    expect(severity('phase-imbalance', 'R')).toBe('warning');
+    expect(severity('branch-near-limit', 'R-K2')).toBe('info');
+    expect(severity('source-unused', 'P2')).toBe('info');
   });
 
   it('detects a breaker stronger than the cable and connector mismatch', () => {
@@ -164,6 +193,22 @@ describe('analyzeNetwork – problems', () => {
     ).issues.map((i) => i.code);
     expect(codes).toContain('breaker-above-cable');
     expect(codes).toContain('connector-mismatch');
+  });
+
+  it('reports different connectors at the ends of an existing cable as an error', () => {
+    const r = board('R', ['schuko-230-16']);
+    const nodes: PlanNode[] = [source, r];
+    const [feed] = wire(nodes, [['P', 'R']]);
+    if (!feed) throw new Error();
+    const issues = analyzeNetwork(
+      catalog,
+      nodes,
+      [{ ...feed, fromConnectorId: 'cee-400-63' }],
+      null,
+    ).issues;
+    expect(issues).toContainEqual(
+      expect.objectContaining({ code: 'connector-mismatch', severity: 'error' }),
+    );
   });
 
   it('reports a 3-phase consumer on a 1-phase socket as an error', () => {

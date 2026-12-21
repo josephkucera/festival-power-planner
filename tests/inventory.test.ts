@@ -69,7 +69,7 @@ describe('inventory', () => {
     const s = inv.sources[0];
     expect(s?.feeds).toBe('Rozvaděč 1');
     expect(s?.current).toBeCloseTo(10, 0);
-    expect(s?.utilization).toBeCloseTo(10 / 63, 2);
+    expect(s?.utilization).toBeCloseTo(10 / 32, 2);
   });
 
   it('lists boards with socket groups, used outputs and feed', () => {
@@ -92,7 +92,7 @@ describe('inventory', () => {
 
   it('exports each list to CSV', () => {
     expect(sourcesToCsv(catalog, inv.sources).split('\r\n')[1]).toMatch(
-      /^Přípojka 1;CEE 400 V 63 A.*;400;3;63;/,
+      /^Přípojka 1;CEE 400 V 32 A.*;400;3;32;/,
     );
     expect(distributorsToCsv(catalog, inv.distributors)).toContain(';2/3;');
     const consumers = consumersToCsv(catalog, inv.consumers, inv.consumerTypes);

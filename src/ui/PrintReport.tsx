@@ -4,7 +4,7 @@ import type { Catalog } from '../domain/catalog';
 import type { PlanState } from '../state/planState';
 import { BomTable } from './BomTable';
 import { formatNumber } from './format';
-import { issueMessage } from './issueText';
+import { issueMessage, PRIORITY_LABELS, PRIORITY_ORDER } from './issueText';
 import type { Inventory } from '../domain/inventory';
 import { ConsumersTable, DistributorsTable, SourcesTable, StripsSummary } from './InventoryTables';
 
@@ -69,14 +69,21 @@ export function PrintReport({
       {analysis.issues.length === 0 ? (
         <p>Bez nalezených problémů.</p>
       ) : (
-        <ul>
-          {analysis.issues.map((i, k) => (
-            <li key={k}>
-              {i.severity === 'error' ? 'Chyba: ' : i.severity === 'warning' ? 'Varování: ' : ''}
-              {issueMessage(i, issueSubject(i))}
-            </li>
-          ))}
-        </ul>
+        PRIORITY_ORDER.map((priority) => {
+          const group = analysis.issues.filter((i) => i.severity === priority);
+          return group.length === 0 ? null : (
+            <div key={priority}>
+              <h3>
+                {PRIORITY_LABELS[priority]} ({group.length})
+              </h3>
+              <ul>
+                {group.map((i, k) => (
+                  <li key={k}>{issueMessage(i, issueSubject(i))}</li>
+                ))}
+              </ul>
+            </div>
+          );
+        })
       )}
 
       <h2>Seznam kabelů</h2>

@@ -21,7 +21,7 @@ export function issueMessage(issue: Issue, subject: string): string {
     case 'crosses-wall':
       return `${subject}: vede přes zeď. Upravte trasu nebo použijte „Vést kolem zdí“.`;
     case 'connector-mismatch':
-      return `${subject}: konektory na koncích se liší, je potřeba adaptér.`;
+      return `${subject}: konektory na koncích se liší – takto zapojit nelze, kabel musí mít na obou koncích stejný konektor.`;
     case 'cable-too-long':
       return `${subject}: potřebných ${formatNumber(v.required ?? 0, 1)} m nepokryje povolený počet kusů.`;
     case 'pieces-too-short':
@@ -43,8 +43,17 @@ export function issueMessage(issue: Issue, subject: string): string {
   }
 }
 
-export const SEVERITY_LABELS: Record<Issue['severity'], string> = {
-  error: 'Chyba',
-  warning: 'Varování',
-  info: 'Info',
+/** Issue severities shown as priorities. */
+export const PRIORITY_LABELS: Record<Issue['severity'], string> = {
+  error: 'Vysoká priorita',
+  warning: 'Střední priorita',
+  info: 'Nízká priorita',
+};
+
+export const PRIORITY_ORDER: readonly Issue['severity'][] = ['error', 'warning', 'info'];
+
+export const PRIORITY_ICONS: Record<Issue['severity'], string> = {
+  error: '⛔',
+  warning: '⚠️',
+  info: 'ℹ️',
 };

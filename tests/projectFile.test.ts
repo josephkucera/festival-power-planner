@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { defaultCatalog as catalog, exampleConsumerTypes } from '../src/catalog';
 import { createBranch, resolveConnection } from '../src/domain/branches';
 import { createConsumerFromType } from '../src/domain/consumerTypes';
-import { createSource } from '../src/domain/nodes';
+import { findConnector } from '../src/domain/catalog';
+import { createSource, withSourceConnector } from '../src/domain/nodes';
 import { initialPlanState, planReducer, type PlanState } from '../src/state/planState';
 import { parseProject, projectFileName, serializeProject } from '../src/state/projectFile';
 
@@ -11,7 +12,11 @@ if (!found) throw new Error('missing example');
 const type = found;
 
 function sampleState(): PlanState {
-  const source = createSource(catalog, { id: 'P', name: 'P', position: { x: 0, y: 0 } });
+  // The source's connector must match the coffee machine's plug (no adapters).
+  const source = withSourceConnector(
+    createSource(catalog, { id: 'P', name: 'P', position: { x: 0, y: 0 } }),
+    findConnector(catalog, 'cee-400-16'),
+  );
   const consumer = createConsumerFromType(catalog, type, {
     id: 'C',
     name: 'Kávovar',
@@ -73,7 +78,7 @@ describe('project file', () => {
   });
 
   it('embeds the catalog entries the project uses', () => {
-    expect(file.catalog?.connectors.map((c) => c.id).sort()).toEqual(['cee-400-16', 'cee-400-63']);
+    expect(file.catalog?.connectors.map((c) => c.id).sort()).toEqual(['cee-400-16']);
     expect(file.catalog?.cableTypes.map((c) => c.id)).toEqual([state.branches[0]?.cableTypeId]);
     expect(file.catalog?.standardLengths.map((s) => s.voltage)).toEqual([400]);
   });

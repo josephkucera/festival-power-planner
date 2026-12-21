@@ -23,7 +23,9 @@ import {
   type ConnectProblem,
   createBranch,
   isDirectPlug,
+  endConnectorId,
   resolveConnection,
+  startConnectorId,
 } from '../domain/branches';
 import { bomToCsv, buildBom } from '../domain/bom';
 import {
@@ -143,8 +145,10 @@ const CONNECT_PROBLEMS: Record<ConnectProblem, string> = {
   'phase-mismatch': 'Třífázový spotřebič nebo rozvaděč nelze napájet z jednofázové zásuvky.',
   'current-mismatch':
     'Zásuvka má menší jmenovitý proud než zástrčka připojovaného prvku (např. 16 A do 32 A) – takto zapojit nelze.',
+  'connector-mismatch':
+    'Zásuvka a zástrčka jsou jiného typu – kabel musí mít na obou koncích stejný konektor. Změňte konektor přípojky, zásuvku výstupu nebo zástrčku prvku.',
   'no-suitable-output':
-    'Rozvaděč nemá volný výstup, který by tento prvek unesl (zásuvka musí mít aspoň stejný proud jako zástrčka a pro třífázový odběr tři fáze). Přidejte výstup v panelu rozvaděče nebo změňte zásuvku některého výstupu.',
+    'Rozvaděč nemá volný výstup se stejnou zásuvkou, jakou má zástrčka tohoto prvku. Přidejte výstup v panelu rozvaděče nebo změňte zásuvku některého výstupu.',
   cycle: 'Takové zapojení by vytvořilo smyčku.',
 };
 
@@ -447,6 +451,19 @@ export function App() {
     setToolState(next);
   };
 
+  /** Names the connectors involved when a connection is refused for its connector types. */
+  const connectorDetail = (problem: ConnectProblem, endId: Id): string => {
+    const name = (id: Id | null) => catalog.connectors.find((c) => c.id === id)?.name ?? '?';
+    const start = state.nodes.find((n) => n.id === branchDraft?.startId);
+    const end = state.nodes.find((n) => n.id === endId);
+    if (!start || !end) return '';
+    const plug = name(endConnectorId(end));
+    if (problem === 'no-suitable-output') return ` Zástrčka prvku: ${plug}.`;
+    if (problem !== 'connector-mismatch' && problem !== 'current-mismatch') return '';
+    if (start.kind !== 'source') return ` Zástrčka prvku: ${plug}.`;
+    return ` Přípojka: ${name(startConnectorId(start, undefined))}, zástrčka prvku: ${plug}.`;
+  };
+
   const handleBranchNode = (nodeId: Id) => {
     setNotice(null);
     const node = state.nodes.find((n) => n.id === nodeId);
@@ -468,7 +485,7 @@ export function App() {
       nodeId,
     );
     if (!result.ok) {
-      setNotice(CONNECT_PROBLEMS[result.problem]);
+      setNotice(CONNECT_PROBLEMS[result.problem] + connectorDetail(result.problem, nodeId));
       return;
     }
     let route = branchDraft.route;
@@ -907,6 +924,7 @@ export function App() {
   };
   const errorCount = analysis.issues.filter((i) => i.severity === 'error').length;
   const warningCount = analysis.issues.filter((i) => i.severity === 'warning').length;
+  const infoCount = analysis.issues.filter((i) => i.severity === 'info').length;
 
   return (
     <div className="app">
@@ -1407,14 +1425,21 @@ export function App() {
               onClick={() => setIssuesOpen((open) => !open)}
             >
               {errorCount > 0 && (
-                <span className="status-error">
-                  ⛔ {errorCount} {czPlural(errorCount, 'chyba', 'chyby', 'chyb')}{' '}
+                <span className="status-error" title="Vysoká priorita">
+                  ⛔ {errorCount} vysoká{' '}
                 </span>
               )}
               {warningCount > 0 && (
-                <span className="status-warning">⚠️ {warningCount} varování</span>
+                <span className="status-warning" title="Střední priorita">
+                  ⚠️ {warningCount} střední{' '}
+                </span>
               )}
-              {errorCount === 0 && warningCount === 0 && <span className="ok">✓ Bez problémů</span>}
+              {infoCount > 0 && (
+                <span className="status-info" title="Nízká priorita">
+                  ℹ️ {infoCount} nízká
+                </span>
+              )}
+              {analysis.issues.length === 0 && <span className="ok">✓ Bez problémů</span>}
             </button>
             {issuesOpen && (
               <div className="issues-popover" role="dialog" aria-label="Upozornění">

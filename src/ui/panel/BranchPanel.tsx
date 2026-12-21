@@ -96,7 +96,9 @@ export function BranchPanel({
                       ? ' (jen 1f)'
                       : problem === 'current'
                         ? ' (slabší zásuvka)'
-                        : ''}
+                        : problem === 'connector'
+                          ? ' (jiný konektor)'
+                          : ''}
                 </option>
               );
             })}

@@ -66,6 +66,11 @@ export type IssueCode =
   | 'source-unused'
   | 'consumer-over-plug';
 
+/**
+ * Issue priority: `error` = high (unconnected consumer or board, overload, wiring that cannot
+ * work), `warning` = medium (phase imbalance, voltage drop, cable through a wall),
+ * `info` = low (unused source, load over the warning ratio, 80 % by default).
+ */
 export interface Issue {
   severity: 'error' | 'warning' | 'info';
   code: IssueCode;
@@ -223,13 +228,11 @@ export function analyzeNetwork(
           values: { current, limit: plug.ratedCurrent },
         });
       }
-      if (!feed)
-        issues.push({ severity: 'warning', code: 'consumer-unconnected', nodeId: node.id });
-      else if (!supplied)
-        issues.push({ severity: 'warning', code: 'not-supplied', nodeId: node.id });
+      if (!feed) issues.push({ severity: 'error', code: 'consumer-unconnected', nodeId: node.id });
+      else if (!supplied) issues.push({ severity: 'error', code: 'not-supplied', nodeId: node.id });
     }
     if (node.kind === 'distributor' && !feed) {
-      issues.push({ severity: 'warning', code: 'distributor-unconnected', nodeId: node.id });
+      issues.push({ severity: 'error', code: 'distributor-unconnected', nodeId: node.id });
     }
     if (node.kind === 'source' && !outgoing.get(node.id)?.length) {
       issues.push({ severity: 'info', code: 'source-unused', nodeId: node.id });
@@ -291,7 +294,7 @@ export function analyzeNetwork(
       issues.push({ severity: 'error', code: 'branch-overload', ...b, values: { current, limit } });
     } else if (utilization >= settings.utilizationWarnRatio) {
       issues.push({
-        severity: 'warning',
+        severity: 'info',
         code: 'branch-near-limit',
         ...b,
         values: { current, limit, utilization: utilization * 100 },
@@ -314,8 +317,8 @@ export function analyzeNetwork(
         ...b,
         values: { socket: from.ratedCurrent, plug: to.ratedCurrent },
       });
-    } else if (from.id !== to.id)
-      issues.push({ severity: 'warning', code: 'connector-mismatch', ...b });
+    } else if (supply === 'connector')
+      issues.push({ severity: 'error', code: 'connector-mismatch', ...b });
     if (cables && !cables.selection.ok) {
       issues.push({
         severity: 'error',
