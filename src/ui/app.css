@@ -1263,3 +1263,15 @@ table.bom + table.bom {
     margin-left: auto;
   }
 }
+
+.toolbar-select {
+  /* As wide as its placeholder, not as the longest type name. */
+  width: 104px;
+  margin-left: -1px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 0 6px 6px 0;
+  font: inherit;
+  font-size: 14px;
+  background: white;
+}

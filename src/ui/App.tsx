@@ -35,7 +35,7 @@ import {
   sourcesToCsv,
 } from '../domain/inventory';
 import { findConnector, type Catalog } from '../domain/catalog';
-import { catalogUsage, resetCatalog } from '../domain/catalogEdit';
+import { catalogUsage, newCatalogId, resetCatalog } from '../domain/catalogEdit';
 import {
   applyConsumerType,
   countTypeUsage,
@@ -81,6 +81,7 @@ import {
   type FurnitureType,
 } from '../domain/furniture';
 import { FurnitureLibrary, FurniturePanel } from './panel/FurniturePanels';
+import { FurnitureTypeDialog } from './FurnitureTypeDialog';
 import { FURNITURE_STYLE } from './furnitureStyle';
 import type { PrintOptions } from './viewSettings';
 import { initialPlanState, planHistoryReducer, type PlanAction } from '../state/planState';
@@ -189,9 +190,16 @@ const LANE_TOLERANCE_M = 0.3;
 /** Furniture snaps to the edges of neighbours closer than this (m). */
 const FURNITURE_SNAP_M = 0.15;
 
-/** Short toolbar label of a furniture type, e.g. "Stůl 2×0,5". */
+/** Furniture types with their own toolbar button; the rest are in a drop-down. */
+const TOOLBAR_FURNITURE = 3;
+
+/** Short toolbar label of a furniture type, e.g. "Stůl 2×0,5" or "Stůl Ø0,8". */
 function furnitureShortLabel(t: FurnitureType): string {
-  return `${FURNITURE_CATEGORY_LABELS[t.category]} ${formatNumber(t.width, 2)}×${formatNumber(t.depth, 2)}`;
+  const size =
+    t.round && t.width === t.depth
+      ? `Ø${formatNumber(t.width, 2)}`
+      : `${formatNumber(t.width, 2)}×${formatNumber(t.depth, 2)}`;
+  return `${FURNITURE_CATEGORY_LABELS[t.category]} ${size}`;
 }
 
 function printTitle(
@@ -570,6 +578,38 @@ export function App() {
       return;
     }
     if (state.floorPlan) setTool('place-furniture');
+  };
+  const [editingFurnitureType, setEditingFurnitureType] = useState<{
+    type: FurnitureType;
+    mode: 'new' | 'edit';
+  } | null>(null);
+  const saveFurnitureType = (type: FurnitureType) => {
+    const isNew = !catalog.furnitureTypes.some((t) => t.id === type.id);
+    const types = isNew
+      ? [...catalog.furnitureTypes, type]
+      : catalog.furnitureTypes.map((t) => (t.id === type.id ? type : t));
+    setCatalog({ ...catalog, furnitureTypes: types });
+    // Placed pieces of an edited type change with it.
+    dispatch({ type: 'furnitureTypesUpdated', types });
+    setEditingFurnitureType(null);
+    if (isNew) {
+      // A new type is ready to be placed.
+      setPlacingFurnitureId(type.id);
+      if (state.floorPlan && state.scale) setTool('place-furniture');
+    }
+  };
+  const deleteFurnitureType = (type: FurnitureType) => {
+    const used = state.furniture.filter((f) => f.typeId === type.id).length;
+    const note = used > 0 ? ` Rozmístěné kusy (${used}) v plánu zůstanou.` : '';
+    if (!window.confirm(`Smazat typ „${type.name}“ z katalogu?${note}`)) return;
+    setCatalog({
+      ...catalog,
+      furnitureTypes: catalog.furnitureTypes.filter((t) => t.id !== type.id),
+    });
+    if (placingFurnitureId === type.id) {
+      setPlacingFurnitureId(null);
+      if (tool === 'place-furniture') setTool('pan');
+    }
   };
   const switchMode = (next: EditMode) => {
     if (next === mode) return;
@@ -1279,7 +1319,7 @@ export function App() {
         <span className="toolbar-separator" />
         {mode === 'furniture' && (
           <div className="toolbar-group" role="group" aria-label="Umístit mobiliář">
-            {catalog.furnitureTypes.map((t, i) => (
+            {catalog.furnitureTypes.slice(0, TOOLBAR_FURNITURE).map((t, i) => (
               <button
                 key={t.id}
                 className={
@@ -1294,11 +1334,39 @@ export function App() {
                   style={{
                     background: FURNITURE_STYLE[t.category].fill,
                     border: `1.5px solid ${FURNITURE_STYLE[t.category].stroke}`,
+                    borderRadius: t.round ? '50%' : 0,
                   }}
                 />
                 {furnitureShortLabel(t)}
               </button>
             ))}
+            {catalog.furnitureTypes.length > TOOLBAR_FURNITURE && (
+              <select
+                className="toolbar-select"
+                aria-label="Další typy mobiliáře"
+                disabled={!floorPlan}
+                value={
+                  tool === 'place-furniture' &&
+                  placingFurniture &&
+                  catalog.furnitureTypes.indexOf(placingFurniture) >= TOOLBAR_FURNITURE
+                    ? placingFurniture.id
+                    : ''
+                }
+                onChange={(e) => {
+                  const type = catalog.furnitureTypes.find((t) => t.id === e.target.value);
+                  if (type) placeFurniture(type);
+                }}
+              >
+                <option value="" disabled>
+                  Další ({catalog.furnitureTypes.length - TOOLBAR_FURNITURE})…
+                </option>
+                {catalog.furnitureTypes.slice(TOOLBAR_FURNITURE).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         )}
         {mode === 'power' && (
@@ -1643,8 +1711,25 @@ export function App() {
               placingTypeId={tool === 'place-furniture' ? (placingFurniture?.id ?? null) : null}
               hasScale={state.scale !== null}
               summary={furnitureSummary}
+              usage={(id) => state.furniture.filter((f) => f.typeId === id).length}
               onPlace={placeFurniture}
-              onOpenCatalog={() => setCatalogOpen(true)}
+              onCreate={() =>
+                setEditingFurnitureType({
+                  mode: 'new',
+                  type: {
+                    id: newCatalogId(
+                      'mobiliar',
+                      catalog.furnitureTypes.map((t) => t.id),
+                    ),
+                    name: '',
+                    category: 'table',
+                    width: 1.8,
+                    depth: 0.8,
+                  },
+                })
+              }
+              onEdit={(type) => setEditingFurnitureType({ mode: 'edit', type })}
+              onDelete={deleteFurnitureType}
             />
           )
         ) : selectedBranch ? (
@@ -1968,6 +2053,17 @@ export function App() {
         />
       )}
 
+      {editingFurnitureType && (
+        <FurnitureTypeDialog
+          initial={editingFurnitureType.type}
+          mode={editingFurnitureType.mode}
+          types={catalog.furnitureTypes}
+          usage={state.furniture.filter((f) => f.typeId === editingFurnitureType.type.id).length}
+          onSave={saveFurnitureType}
+          onCancel={() => setEditingFurnitureType(null)}
+        />
+      )}
+
       {catalogOpen && (
         <CatalogDialog
           catalog={catalog}
@@ -1975,6 +2071,7 @@ export function App() {
           onReset={() => resetCatalog(catalog, defaultCatalog, usage)}
           onSave={(next) => {
             setCatalog(next);
+            dispatch({ type: 'furnitureTypesUpdated', types: next.furnitureTypes });
             setCatalogOpen(false);
             setInfo('Katalog uložen. Výpočty se přepočítaly.');
           }}

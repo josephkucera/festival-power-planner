@@ -7,7 +7,7 @@ import type {
   PlanningSettings,
   StandardLengths,
 } from './catalog';
-import { isFurnitureType } from './furniture';
+import { isFurnitureType, validateFurnitureType } from './furniture';
 import type { Branch, ConsumerType, Id, PlanNode } from './model';
 
 /** Validation and maintenance of a user-edited catalog. */
@@ -209,12 +209,12 @@ function furnitureProblems(catalog: Catalog): CatalogProblem[] {
   const problems: CatalogProblem[] = [];
   const add = (item: string, field: string, code: CatalogProblemCode) =>
     problems.push({ section: 'furnitureTypes', item, field, code });
-  const dupNames = duplicates(catalog.furnitureTypes, (t) => normName(t.name));
   for (const t of catalog.furnitureTypes) {
-    if (t.name.trim() === '') add(t.id, 'name', 'required');
-    else if (dupNames.has(normName(t.name))) add(t.id, 'name', 'duplicate');
-    if (!isPositive(t.width)) add(t.id, 'width', 'positive');
-    if (!isPositive(t.depth)) add(t.id, 'depth', 'positive');
+    for (const problem of validateFurnitureType(t, catalog.furnitureTypes)) {
+      if (problem === 'name-empty') add(t.id, 'name', 'required');
+      else if (problem === 'name-duplicate') add(t.id, 'name', 'duplicate');
+      else add(t.id, problem, 'positive');
+    }
   }
   return problems;
 }

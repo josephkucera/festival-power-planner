@@ -1,5 +1,5 @@
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { Group, Line, Rect, Text } from 'react-konva';
+import { Ellipse, Group, Line, Rect, Text } from 'react-konva';
 import type { FurnitureItem } from '../../domain/furniture';
 import { FURNITURE_STYLE } from '../furnitureStyle';
 import type { Point } from '../../domain/model';
@@ -75,16 +75,26 @@ export function FurnitureShape({
       onMouseLeave={(e) => setCursor(e, '')}
     >
       <Group rotation={item.rotation}>
-        <Rect
-          x={-w / 2}
-          y={-h / 2}
-          width={w}
-          height={h}
-          fill={style.fill}
-          stroke={selected ? SELECTION_COLOR : style.stroke}
-          strokeWidth={(selected ? 3 : 1.5) * px}
-        />
-        {item.category === 'tent' && (
+        {item.round ? (
+          <Ellipse
+            radiusX={w / 2}
+            radiusY={h / 2}
+            fill={style.fill}
+            stroke={selected ? SELECTION_COLOR : style.stroke}
+            strokeWidth={(selected ? 3 : 1.5) * px}
+          />
+        ) : (
+          <Rect
+            x={-w / 2}
+            y={-h / 2}
+            width={w}
+            height={h}
+            fill={style.fill}
+            stroke={selected ? SELECTION_COLOR : style.stroke}
+            strokeWidth={(selected ? 3 : 1.5) * px}
+          />
+        )}
+        {item.category === 'tent' && !item.round && (
           <Line
             points={[-w / 2, -h / 2, w / 2, h / 2, w / 2, -h / 2, -w / 2, h / 2]}
             stroke={style.stroke}

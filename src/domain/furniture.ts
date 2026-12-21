@@ -20,6 +20,8 @@ export interface FurnitureType {
   width: number;
   /** Size along y before rotation, in m. */
   depth: number;
+  /** Round or oval (e.g. a round table, width = depth = diameter) instead of rectangular. */
+  round?: boolean;
 }
 
 /**
@@ -35,6 +37,8 @@ export interface FurnitureItem {
   width: number;
   /** m */
   depth: number;
+  /** Round or oval instead of rectangular. */
+  round?: boolean;
   /** Centre in plan px. */
   position: Point;
   /** Clockwise rotation in degrees, in [0, 360). */
@@ -54,21 +58,24 @@ export function createFurniture(
   type: FurnitureType,
   params: { id: Id; position: Point; rotation?: number },
 ): FurnitureItem {
-  return {
-    id: params.id,
-    typeId: type.id,
-    name: type.name,
-    category: type.category,
-    width: type.width,
-    depth: type.depth,
-    position: params.position,
-    rotation: normalizeRotation(params.rotation ?? 0),
-  };
+  return withFurnitureType(
+    {
+      id: params.id,
+      typeId: type.id,
+      name: type.name,
+      category: type.category,
+      width: type.width,
+      depth: type.depth,
+      position: params.position,
+      rotation: normalizeRotation(params.rotation ?? 0),
+    },
+    type,
+  );
 }
 
 /** Switch a placed item to another type, keeping its position, rotation and label. */
 export function withFurnitureType(item: FurnitureItem, type: FurnitureType): FurnitureItem {
-  return {
+  const next: FurnitureItem = {
     ...item,
     typeId: type.id,
     name: type.name,
@@ -76,6 +83,51 @@ export function withFurnitureType(item: FurnitureItem, type: FurnitureType): Fur
     width: type.width,
     depth: type.depth,
   };
+  if (type.round) next.round = true;
+  else delete next.round;
+  return next;
+}
+
+/**
+ * Placed items take over the edited types (name, kind, shape, size). Returns the same array
+ * when nothing changes.
+ */
+export function syncFurnitureWithTypes(
+  items: FurnitureItem[],
+  types: readonly FurnitureType[],
+): FurnitureItem[] {
+  const byId = new Map(types.map((t) => [t.id, t]));
+  let changed = false;
+  const next = items.map((item) => {
+    const type = byId.get(item.typeId);
+    if (!type) return item;
+    const synced = withFurnitureType(item, type);
+    if (JSON.stringify(synced) === JSON.stringify(item)) return item;
+    changed = true;
+    return synced;
+  });
+  return changed ? next : items;
+}
+
+/** A circle looks the same at any rotation. */
+const isCircle = (item: Pick<FurnitureItem, 'round' | 'width' | 'depth'>) =>
+  item.round === true && item.width === item.depth;
+
+export type FurnitureTypeProblem = 'name-empty' | 'name-duplicate' | 'width' | 'depth';
+
+/** Problems of a furniture type among the other types of the catalog. */
+export function validateFurnitureType(
+  type: FurnitureType,
+  others: readonly FurnitureType[],
+): FurnitureTypeProblem[] {
+  const problems: FurnitureTypeProblem[] = [];
+  const name = type.name.trim().toLocaleLowerCase('cs');
+  if (name === '') problems.push('name-empty');
+  else if (others.some((o) => o.id !== type.id && o.name.trim().toLocaleLowerCase('cs') === name))
+    problems.push('name-duplicate');
+  if (!(Number.isFinite(type.width) && type.width > 0)) problems.push('width');
+  if (!(Number.isFinite(type.depth) && type.depth > 0)) problems.push('depth');
+  return problems;
 }
 
 /** Half sizes in plan px. */
@@ -86,7 +138,7 @@ function halfSize(item: FurnitureItem, metersPerPixel: number) {
 /** Corners in plan px, clockwise from the top-left corner of the unrotated item. */
 export function furnitureCorners(item: FurnitureItem, metersPerPixel: number): Point[] {
   const { hx, hy } = halfSize(item, metersPerPixel);
-  const a = (item.rotation * Math.PI) / 180;
+  const a = isCircle(item) ? 0 : (item.rotation * Math.PI) / 180;
   const cos = Math.cos(a);
   const sin = Math.sin(a);
   return [
@@ -117,7 +169,8 @@ export function besidePosition(item: FurnitureItem, metersPerPixel: number): Poi
   return { x: item.position.x + step * Math.cos(a), y: item.position.y + step * Math.sin(a) };
 }
 
-const isAxisAligned = (rotation: number) => Math.abs(rotation % 90) < 1e-6;
+const isAxisAligned = (item: FurnitureItem) =>
+  isCircle(item) || Math.abs(item.rotation % 90) < 1e-6;
 
 /**
  * Snap an axis-aligned item to the edges of nearby axis-aligned items: edge to edge (side by
@@ -130,14 +183,14 @@ export function snapFurniture(
   metersPerPixel: number,
   tolerance: number,
 ): Point {
-  if (!isAxisAligned(item.rotation)) return item.position;
+  if (!isAxisAligned(item)) return item.position;
   const box = furnitureBounds(item, metersPerPixel);
   let dx: number | null = null;
   let dy: number | null = null;
   const closer = (best: number | null, d: number) =>
     Math.abs(d) <= tolerance && (best === null || Math.abs(d) < Math.abs(best)) ? d : best;
   for (const other of others) {
-    if (other.id === item.id || !isAxisAligned(other.rotation)) continue;
+    if (other.id === item.id || !isAxisAligned(other)) continue;
     const o = furnitureBounds(other, metersPerPixel);
     const overlapY = box.y < o.y + o.height + tolerance && o.y < box.y + box.height + tolerance;
     const overlapX = box.x < o.x + o.width + tolerance && o.x < box.x + box.width + tolerance;
@@ -165,6 +218,7 @@ export interface FurnitureSummaryRow {
   category: FurnitureCategory;
   width: number;
   depth: number;
+  round: boolean;
   count: number;
 }
 
@@ -176,7 +230,8 @@ export function summarizeFurniture(items: readonly FurnitureItem[]): FurnitureSu
   for (const item of items) {
     // A rotated table is the same table: the size key ignores orientation.
     const [a, b] = [item.width, item.depth].sort((x, y) => y - x);
-    const key = `${item.category}|${item.name}|${a}|${b}`;
+    const round = item.round === true;
+    const key = `${item.category}|${item.name}|${a}|${b}|${round}`;
     const row = rows.get(key);
     if (row) row.count++;
     else
@@ -185,6 +240,7 @@ export function summarizeFurniture(items: readonly FurnitureItem[]): FurnitureSu
         category: item.category,
         width: a ?? item.width,
         depth: b ?? item.depth,
+        round,
         count: 1,
       });
   }
@@ -202,10 +258,11 @@ export const FURNITURE_CATEGORY_LABELS: Record<FurnitureCategory, string> = {
 
 export function furnitureToCsv(rows: readonly FurnitureSummaryRow[]): string {
   return toCsv([
-    ['Druh', 'Typ', 'Šířka (m)', 'Hloubka (m)', 'Počet (ks)'],
+    ['Druh', 'Typ', 'Tvar', 'Šířka / průměr (m)', 'Hloubka (m)', 'Počet (ks)'],
     ...rows.map((r) => [
       FURNITURE_CATEGORY_LABELS[r.category],
       r.name,
+      r.round ? 'kulatý' : 'obdélník',
       csvNumber(r.width),
       csvNumber(r.depth),
       String(r.count),
@@ -231,7 +288,8 @@ export function isFurnitureType(v: unknown): v is FurnitureType {
     isStr(v.name) &&
     isCategory(v.category) &&
     isPositive(v.width) &&
-    isPositive(v.depth)
+    isPositive(v.depth) &&
+    (v.round === undefined || typeof v.round === 'boolean')
   );
 }
 
@@ -251,6 +309,7 @@ export function isFurnitureItem(v: unknown): v is FurnitureItem {
     Number.isFinite(v.position.y) &&
     typeof v.rotation === 'number' &&
     Number.isFinite(v.rotation) &&
+    (v.round === undefined || typeof v.round === 'boolean') &&
     (v.label === undefined || isStr(v.label))
   );
 }

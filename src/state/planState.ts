@@ -2,7 +2,11 @@ import { clipRect, scaleFromCalibration, type Rect } from '../domain/geometry';
 import type { Catalog } from '../domain/catalog';
 import { reconcileBranches } from '../domain/branches';
 import { syncConsumersWithType } from '../domain/consumerTypes';
-import type { FurnitureItem } from '../domain/furniture';
+import {
+  syncFurnitureWithTypes,
+  type FurnitureItem,
+  type FurnitureType,
+} from '../domain/furniture';
 import type { Branch, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 import { withHistory } from './history';
 import { DEFAULT_ROUTING, type RoutingSettings } from '../domain/routing';
@@ -80,6 +84,8 @@ export type PlanAction =
   | { type: 'furnitureAdded'; item: FurnitureItem }
   | { type: 'furnitureUpdated'; item: FurnitureItem }
   | { type: 'furnitureRemoved'; id: Id }
+  /** Furniture types were edited: placed pieces take over name, shape and size. */
+  | { type: 'furnitureTypesUpdated'; types: FurnitureType[] }
 
   /** Replace everything with a loaded project. */
   | { type: 'projectLoaded'; state: PlanState };
@@ -210,6 +216,10 @@ function reduce(state: PlanState, action: PlanAction): PlanState {
       };
     case 'furnitureRemoved':
       return { ...state, furniture: state.furniture.filter((f) => f.id !== action.id) };
+    case 'furnitureTypesUpdated': {
+      const furniture = syncFurnitureWithTypes(state.furniture, action.types);
+      return furniture === state.furniture ? state : { ...state, furniture };
+    }
     case 'consumerTypeUpdated':
       return {
         ...state,
@@ -232,7 +242,7 @@ export const planHistoryReducer = withHistory(planReducer, {
   limit: 100,
   resets: (a) => a.type === 'floorPlanLoaded' || a.type === 'projectLoaded',
   // Library types live outside the plan: an edited type applies to every snapshot.
-  appliesEverywhere: (a) => a.type === 'consumerTypeUpdated',
+  appliesEverywhere: (a) => a.type === 'consumerTypeUpdated' || a.type === 'furnitureTypesUpdated',
   // Typing a name or dragging the same element in quick succession is one undo step.
   coalesceKey: (a) => {
     if (a.type === 'nodeUpdated') return `node:${a.node.id}`;

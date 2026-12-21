@@ -515,7 +515,8 @@ export function CatalogDialog({ catalog, usage, onReset, onSave, onCancel }: Pro
                   <tr>
                     <th>Název</th>
                     <th>Druh</th>
-                    <th className="num">Šířka (m)</th>
+                    <th>Tvar</th>
+                    <th className="num">Šířka / průměr (m)</th>
                     <th className="num">Hloubka (m)</th>
                     <th />
                   </tr>
@@ -544,6 +545,25 @@ export function CatalogDialog({ catalog, usage, onReset, onSave, onCancel }: Pro
                               {FURNITURE_CATEGORY_LABELS[c]}
                             </option>
                           ))}
+                        </select>
+                      </td>
+                      <td>
+                        <select
+                          aria-label="Tvar"
+                          value={t.round ? 'round' : 'rect'}
+                          onChange={(e) => {
+                            const next: FurnitureType = { ...t };
+                            if (e.target.value === 'round') next.round = true;
+                            else delete next.round;
+                            update({
+                              furnitureTypes: draft.furnitureTypes.map((x) =>
+                                x.id === t.id ? next : x,
+                              ),
+                            });
+                          }}
+                        >
+                          <option value="rect">Obdélník</option>
+                          <option value="round">Kulatý / oválný</option>
                         </select>
                       </td>
                       <td className="num">
@@ -582,8 +602,8 @@ export function CatalogDialog({ catalog, usage, onReset, onSave, onCancel }: Pro
               </table>
               <button onClick={addFurniture}>+ Přidat typ mobiliáře</button>
               <p className="small muted">
-                Rozměry jsou půdorysné (šířka × hloubka). Rozmístěné kusy si rozměr pamatují; změna
-                typu se projeví u nově umístěných kusů nebo po změně typu v panelu kusu.
+                Rozměry jsou půdorysné (šířka × hloubka); kulatý stůl má šířku i hloubku rovnou
+                průměru. Po uložení se změna projeví i u rozmístěných kusů daného typu.
               </p>
             </>
           )}

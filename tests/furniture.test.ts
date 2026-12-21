@@ -10,6 +10,8 @@ import {
   normalizeRotation,
   snapFurniture,
   summarizeFurniture,
+  syncFurnitureWithTypes,
+  validateFurnitureType,
   withFurnitureType,
   type FurnitureType,
 } from '../src/domain/furniture';
@@ -18,6 +20,14 @@ import {
 const MPP = 0.1;
 const tent: FurnitureType = { id: 't', name: 'Stan 3×3', category: 'tent', width: 3, depth: 3 };
 const table: FurnitureType = { id: 's', name: 'Stůl 2×1', category: 'table', width: 2, depth: 1 };
+const roundTable: FurnitureType = {
+  id: 'r',
+  name: 'Kulatý Ø 0,8',
+  category: 'table',
+  width: 0.8,
+  depth: 0.8,
+  round: true,
+};
 const at = (x: number, y: number) => ({ x, y });
 const close = (p: { x: number; y: number }, x: number, y: number) => {
   expect(p.x).toBeCloseTo(x, 6);
@@ -65,6 +75,44 @@ describe('furniture geometry', () => {
   });
 });
 
+describe('round furniture and custom types', () => {
+  it('copies the round shape and drops it when switching to a rectangular type', () => {
+    const item = createFurniture(roundTable, { id: 'a', position: at(0, 0) });
+    expect(item.round).toBe(true);
+    expect('round' in withFurnitureType(item, table)).toBe(false);
+  });
+
+  it('keeps the bounds of a circle whatever the rotation, and snaps it', () => {
+    const item = createFurniture(roundTable, { id: 'a', position: at(100, 100), rotation: 30 });
+    expect(furnitureBounds(item, MPP)).toEqual({ x: 96, y: 96, width: 8, height: 8 });
+    const left = createFurniture(table, { id: 'b', position: at(85, 100) }); // x 75–95
+    expect(snapFurniture(item, [left], MPP, 2)).toEqual({ x: 99, y: 99 }); // side by side, tops flush
+  });
+
+  it('validates a type among the others', () => {
+    expect(validateFurnitureType(roundTable, [table, roundTable])).toEqual([]);
+    expect(
+      validateFurnitureType({ ...roundTable, id: 'x', name: ' stůl 2×1 ', width: 0, depth: NaN }, [
+        table,
+      ]),
+    ).toEqual(['name-duplicate', 'width', 'depth']);
+    expect(validateFurnitureType({ ...table, name: '  ' }, [])).toEqual(['name-empty']);
+  });
+
+  it('updates placed pieces to edited types; unchanged pieces stay the same objects', () => {
+    const items = [
+      createFurniture(table, { id: '1', position: at(0, 0), rotation: 90 }),
+      createFurniture(tent, { id: '2', position: at(0, 0) }),
+    ];
+    expect(syncFurnitureWithTypes(items, [tent])).toBe(items);
+    const synced = syncFurnitureWithTypes(items, [
+      { ...table, name: 'Stůl', depth: 0.8, round: true },
+    ]);
+    expect(synced[0]).toMatchObject({ name: 'Stůl', depth: 0.8, round: true, rotation: 90 });
+    expect(synced[1]).toBe(items[1]);
+  });
+});
+
 describe('furniture snapping', () => {
   const left = createFurniture(table, { id: 'a', position: at(100, 100) }); // x 90–110
   it('snaps edge to edge with a neighbour', () => {
@@ -94,10 +142,15 @@ describe('furniture summary', () => {
     ];
     const rows = summarizeFurniture(items);
     expect(rows).toEqual([
-      { name: 'Stan 3×3', category: 'tent', width: 3, depth: 3, count: 1 },
-      { name: 'Stůl 2×1', category: 'table', width: 2, depth: 1, count: 2 },
+      { name: 'Stan 3×3', category: 'tent', width: 3, depth: 3, round: false, count: 1 },
+      { name: 'Stůl 2×1', category: 'table', width: 2, depth: 1, round: false, count: 2 },
     ]);
-    expect(furnitureToCsv(rows)).toContain('Stůl;Stůl 2×1;2;1;2');
+    expect(furnitureToCsv(rows)).toContain('Stůl;Stůl 2×1;obdélník;2;1;2');
+    const round = summarizeFurniture([
+      createFurniture(roundTable, { id: 'r', position: at(0, 0) }),
+    ]);
+    expect(round[0]?.round).toBe(true);
+    expect(furnitureToCsv(round)).toContain('Stůl;Kulatý Ø 0,8;kulatý;0,8;0,8;1');
   });
 
   it('validates stored items', () => {

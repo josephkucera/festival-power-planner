@@ -192,6 +192,24 @@ describe('furniture actions', () => {
     expect(h.present.furniture[0]?.position.x).toBe(30);
   });
 
+  it('applies edited furniture types to every undo snapshot', () => {
+    const [tent] = defaultCatalog.furnitureTypes;
+    if (!tent) throw new Error('missing furniture');
+    const item = createFurniture(tent, { id: 'F', position: { x: 10, y: 10 } });
+    let h = createHistory(initialPlanState);
+    h = planHistoryReducer(h, { type: 'apply', action: { type: 'furnitureAdded', item }, at: 0 });
+    h = planHistoryReducer(h, {
+      type: 'apply',
+      action: { type: 'furnitureTypesUpdated', types: [{ ...tent, name: 'Stan 3×3 bílý' }] },
+      at: 100,
+    });
+    expect(h.past).toHaveLength(1);
+    expect(h.present.furniture[0]?.name).toBe('Stan 3×3 bílý');
+    h = planHistoryReducer(h, { type: 'undo' });
+    h = planHistoryReducer(h, { type: 'redo' });
+    expect(h.present.furniture[0]?.name).toBe('Stan 3×3 bílý');
+  });
+
   it('clears furniture with a new floor plan', () => {
     const [tent] = defaultCatalog.furnitureTypes;
     if (!tent) throw new Error('missing furniture');

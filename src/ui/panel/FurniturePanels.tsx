@@ -12,7 +12,11 @@ import { formatNumber, formatSize } from '../format';
 import { MOD_KEY } from '../shortcuts';
 import { FURNITURE_STYLE } from '../furnitureStyle';
 
-function Swatch({ type }: { type: Pick<FurnitureType, 'category' | 'width' | 'depth'> }) {
+export function FurnitureSwatch({
+  type,
+}: {
+  type: Pick<FurnitureType, 'category' | 'width' | 'depth' | 'round'>;
+}) {
   const style = FURNITURE_STYLE[type.category];
   const ratio = type.depth / type.width;
   return (
@@ -23,6 +27,7 @@ function Swatch({ type }: { type: Pick<FurnitureType, 'category' | 'width' | 'de
           height: ratio > 1 ? '18px' : `${18 * ratio}px`,
           background: style.fill,
           borderColor: style.stroke,
+          borderRadius: type.round ? '50%' : 0,
         }}
       />
     </span>
@@ -47,7 +52,7 @@ export function FurnitureSummaryTable({ rows }: { rows: readonly FurnitureSummar
           <tr key={`${r.category}|${r.name}|${r.width}|${r.depth}`}>
             <td>{FURNITURE_CATEGORY_LABELS[r.category]}</td>
             <td>{r.name}</td>
-            <td>{formatSize(r.width, r.depth)}</td>
+            <td>{formatSize(r.width, r.depth, r.round)}</td>
             <td className="num">{r.count} ks</td>
           </tr>
         ))}
@@ -62,15 +67,22 @@ export function FurnitureLibrary({
   placingTypeId,
   hasScale,
   summary,
+  usage,
   onPlace,
-  onOpenCatalog,
+  onCreate,
+  onEdit,
+  onDelete,
 }: {
   types: readonly FurnitureType[];
   placingTypeId: Id | null;
   hasScale: boolean;
   summary: readonly FurnitureSummaryRow[];
+  /** Placed pieces of a type in the project. */
+  usage: (typeId: Id) => number;
   onPlace: (type: FurnitureType) => void;
-  onOpenCatalog: () => void;
+  onCreate: () => void;
+  onEdit: (type: FurnitureType) => void;
+  onDelete: (type: FurnitureType) => void;
 }) {
   return (
     <aside className="panel">
@@ -88,29 +100,50 @@ export function FurnitureLibrary({
         </p>
         {types.length === 0 && <p className="muted">V katalogu není žádný mobiliář.</p>}
         <ul className="type-list">
-          {types.map((t, i) => (
-            <li key={t.id} className={t.id === placingTypeId ? 'placing' : ''}>
-              <button
-                className="type-main"
-                onClick={() => onPlace(t)}
-                disabled={!hasScale}
-                title={i < 9 ? `Umístit do půdorysu (${i + 1})` : 'Umístit do půdorysu'}
-              >
-                <span className="type-icon">
-                  <Swatch type={t} />
-                </span>
-                <span className="type-text">
-                  <span className="type-name">{t.name}</span>
-                  <span className="type-meta">
-                    {FURNITURE_CATEGORY_LABELS[t.category]} · {formatSize(t.width, t.depth)}
+          {types.map((t, i) => {
+            const used = usage(t.id);
+            return (
+              <li key={t.id} className={t.id === placingTypeId ? 'placing' : ''}>
+                <button
+                  className="type-main"
+                  onClick={() => onPlace(t)}
+                  disabled={!hasScale}
+                  title={i < 9 ? `Umístit do půdorysu (${i + 1})` : 'Umístit do půdorysu'}
+                >
+                  <span className="type-icon">
+                    <FurnitureSwatch type={t} />
                   </span>
-                </span>
-              </button>
-            </li>
-          ))}
+                  <span className="type-text">
+                    <span className="type-name">{t.name}</span>
+                    <span className="type-meta">
+                      {FURNITURE_CATEGORY_LABELS[t.category]} ·{' '}
+                      {formatSize(t.width, t.depth, t.round)}
+                      {used > 0 && ` · ${used}× v plánu`}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  className="icon"
+                  onClick={() => onEdit(t)}
+                  aria-label={`Upravit ${t.name}`}
+                  title="Upravit název, tvar a rozměr"
+                >
+                  ✎
+                </button>
+                <button
+                  className="icon"
+                  onClick={() => onDelete(t)}
+                  aria-label={`Smazat ${t.name}`}
+                  title={used > 0 ? 'Smazat typ (rozmístěné kusy v plánu zůstanou)' : 'Smazat typ'}
+                >
+                  ×
+                </button>
+              </li>
+            );
+          })}
         </ul>
         <div className="button-row">
-          <button onClick={onOpenCatalog}>Upravit typy v katalogu…</button>
+          <button onClick={onCreate}>+ Nový typ mobiliáře</button>
         </div>
       </section>
       <section>
@@ -162,7 +195,10 @@ export function FurniturePanel({
           ))}
         </select>
       </div>
-      <p className="small muted">Rozměr: {formatSize(item.width, item.depth)}</p>
+      <p className="small muted">
+        {item.round ? 'Kulatý' : 'Obdélník'}, rozměr:{' '}
+        {formatSize(item.width, item.depth, item.round)}
+      </p>
       <div className="field">
         <label htmlFor={labelId}>Popisek na plánu</label>
         <input
@@ -180,31 +216,38 @@ export function FurniturePanel({
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </div>
-      <div className="field">
-        <label htmlFor={rotationId}>Otočení</label>
-        <div className="field-input">
-          <button onClick={() => rotate(-90)} title="Otočit o 90° doleva" aria-label="Doleva">
-            ↺
-          </button>
-          <input
-            id={rotationId}
-            key={item.rotation}
-            inputMode="decimal"
-            defaultValue={formatNumber(item.rotation, 1)}
-            onBlur={(e) => {
-              const value = Number(e.target.value.replace(',', '.'));
-              if (Number.isFinite(value) && normalizeRotation(value) !== item.rotation)
-                onChange({ ...item, rotation: normalizeRotation(value) });
-              else e.target.value = formatNumber(item.rotation, 1);
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-          <span className="field-unit">°</span>
-          <button onClick={() => rotate(90)} title="Otočit o 90° doprava (R)" aria-label="Doprava">
-            ↻
-          </button>
+      {/* A circle looks the same at any rotation. */}
+      {!(item.round && item.width === item.depth) && (
+        <div className="field">
+          <label htmlFor={rotationId}>Otočení</label>
+          <div className="field-input">
+            <button onClick={() => rotate(-90)} title="Otočit o 90° doleva" aria-label="Doleva">
+              ↺
+            </button>
+            <input
+              id={rotationId}
+              key={item.rotation}
+              inputMode="decimal"
+              defaultValue={formatNumber(item.rotation, 1)}
+              onBlur={(e) => {
+                const value = Number(e.target.value.replace(',', '.'));
+                if (Number.isFinite(value) && normalizeRotation(value) !== item.rotation)
+                  onChange({ ...item, rotation: normalizeRotation(value) });
+                else e.target.value = formatNumber(item.rotation, 1);
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+            <span className="field-unit">°</span>
+            <button
+              onClick={() => rotate(90)}
+              title="Otočit o 90° doprava (R)"
+              aria-label="Doprava"
+            >
+              ↻
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       <div className="panel-actions">
         <button onClick={onDuplicate} title={`${MOD_KEY} + D`}>
           Kopie vedle
