@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { defaultCatalog as catalog } from '../src/catalog';
 import { analyzeNetwork } from '../src/domain/analysis';
 import { createBranch, isDirectPlug, resolveConnection } from '../src/domain/branches';
-import { buildBom } from '../src/domain/bom';
+import { bomToCsv, buildBom } from '../src/domain/bom';
 import { buildInventory } from '../src/domain/inventory';
 import { createConsumerFromType } from '../src/domain/consumerTypes';
 import type { Branch, ConsumerType, PlanNode, Scale } from '../src/domain/model';
 import { createDistributor, createSource, createStrip, isStrip, PHASES } from '../src/domain/nodes';
-import { applyStripSuggestion, suggestStrips } from '../src/domain/strips';
+import { applyStripSuggestion, stripGroups, suggestStrips } from '../src/domain/strips';
 import { initialPlanState, planReducer } from '../src/state/planState';
 
 const at = (x: number, y: number) => ({ x, y });
@@ -132,9 +132,41 @@ describe('power strips', () => {
       .map((i) => i.code);
     expect(codes).not.toContain('breaker-above-cable');
     expect(suggestStrips(catalog, state.nodes, state.branches, scale)).toEqual([]);
-    const inventory = buildInventory(catalog, state.nodes, state.branches, analysis, []);
-    expect(inventory.strips).toEqual([
-      { connectorId: 'schuko-230-16', sockets: catalog.settings.stripSocketCount, count: 1 },
+    // The strip is part of its cable: the last piece of the feed is a PES.
+    const pes = bom.lines.filter((l) => l.stripSockets !== null);
+    expect(pes).toEqual([
+      expect.objectContaining({ stripSockets: catalog.settings.stripSocketCount, count: 1 }),
     ]);
+    expect(bomToCsv(catalog, bom)).toMatch(/PES H07RN-F 3G1,5;.*lišta 5× Schuko/);
+    // Only strips without a feed are listed separately.
+    const inventory = buildInventory(catalog, state.nodes, state.branches, analysis, []);
+    expect(inventory.strips).toEqual([]);
+    const loose = buildInventory(
+      catalog,
+      state.nodes,
+      state.branches.filter((b) => b.to.nodeId !== change.strip.id),
+      analysis,
+      [],
+    );
+    expect(loose.strips).toHaveLength(1);
+    expect(stripGroups(state.nodes, state.branches).get(change.strip.id)?.sort()).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
+  it('moves several nodes in one step', () => {
+    const nodes: PlanNode[] = [consumer('a', 0, 0), consumer('b', 10, 0)];
+    const state = planReducer(
+      { ...initialPlanState, nodes },
+      {
+        type: 'nodesMoved',
+        moves: [
+          { id: 'a', position: at(5, 5) },
+          { id: 'b', position: at(15, 5) },
+        ],
+      },
+    );
+    expect(state.nodes.map((n) => n.position)).toEqual([at(5, 5), at(15, 5)]);
   });
 });

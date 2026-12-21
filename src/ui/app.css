@@ -1018,3 +1018,13 @@ table.bom + table.bom {
     margin-right: 4px;
   }
 }
+
+.strip-group {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+}
+
+.strip-group li {
+  padding: 2px 0;
+}

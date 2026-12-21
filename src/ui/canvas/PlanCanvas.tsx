@@ -58,6 +58,8 @@ interface Props {
   onNodeContextMenu: (id: Id, client: Point) => void;
   /** Worst issue severity per node id. */
   nodeStatus: Map<Id, 'error' | 'warning' | 'info'>;
+  /** Consumers plugged into each power strip (shown as a count on the strip). */
+  nodeCounts?: Map<Id, Id[]>;
   /** Shown when there is no floor plan yet. */
   empty?: ReactNode;
   /** Walls tool: obstacle grid overlay, drawn walls, passages and what a click does. */
@@ -112,6 +114,7 @@ export function PlanCanvas({
   onMoveNode,
   onNodeContextMenu,
   nodeStatus,
+  nodeCounts,
   exportRef,
   empty,
   obstacleGrid,
@@ -467,6 +470,7 @@ export function PlanCanvas({
                 onMove={(position) => onMoveNode(node.id, position)}
                 onContextMenu={(client) => onNodeContextMenu(node.id, client)}
                 status={nodeStatus.get(node.id)}
+                count={nodeCounts?.get(node.id)?.length ?? 0}
               />
             ))}
           </Layer>

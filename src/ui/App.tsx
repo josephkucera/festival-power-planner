@@ -89,8 +89,14 @@ import { PagePickerDialog } from './PagePickerDialog';
 import { czPlural, formatNumber, formatPieces } from './format';
 import './app.css';
 import { iconText } from './consumerIcons';
-import { applyStripSuggestion, suggestStrips, type StripSuggestion } from '../domain/strips';
+import {
+  applyStripSuggestion,
+  stripGroups,
+  suggestStrips,
+  type StripSuggestion,
+} from '../domain/strips';
 import { StripSuggestions } from './panel/StripSuggestions';
+import { StripGroup } from './panel/StripGroup';
 
 const newId = () => crypto.randomUUID();
 
@@ -279,6 +285,8 @@ export function App() {
   const [info, setInfo] = useState<string | null>(null);
   const [restoreDone, setRestoreDone] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<Id | null>(null);
+  /** Strips whose consumers are shown on the plan instead of being grouped. */
+  const [expandedStrips, setExpandedStrips] = useState<ReadonlySet<Id>>(new Set());
   const selectedNode = state.nodes.find((n) => n.id === selectedNodeId) ?? null;
   const library = useConsumerLibrary(catalog);
   const obstacles = useObstacleGrid(state.floorPlan, state.scale, state.routing, state.cropRegions);
@@ -814,7 +822,66 @@ export function App() {
     () => severityById(analysis.issues.filter((i) => BRANCH_COLOR_CODES.has(i.code))),
     [analysis],
   );
+  // Consumers plugged into a strip are shown as one group (the strip) unless expanded.
+  const groups = useMemo(
+    () => stripGroups(state.nodes, state.branches),
+    [state.nodes, state.branches],
+  );
+  const hiddenIds = new Set<Id>();
+  for (const [stripId, ids] of groups) {
+    const open =
+      expandedStrips.has(stripId) || (selectedNodeId !== null && ids.includes(selectedNodeId));
+    if (ids.length >= 2 && !open) for (const id of ids) hiddenIds.add(id);
+  }
+  const visibleNodes =
+    hiddenIds.size > 0 ? state.nodes.filter((n) => !hiddenIds.has(n.id)) : state.nodes;
+  const worse = (a: Issue['severity'] | undefined, b: Issue['severity'] | undefined) => {
+    const rank = { error: 3, warning: 2, info: 1 } as const;
+    return (b ? rank[b] : 0) > (a ? rank[a] : 0) ? b : a;
+  };
+  // A collapsed strip shows the worst problem of its consumers too.
+  const nodeStatus = new Map(severities);
+  for (const [stripId, ids] of groups) {
+    for (const id of ids) {
+      if (!hiddenIds.has(id)) continue;
+      const plug = state.branches.find((b) => b.to.nodeId === id);
+      const status = worse(
+        worse(nodeStatus.get(stripId), severities.get(id)),
+        plug && severities.get(plug.id),
+      );
+      if (status) nodeStatus.set(stripId, status);
+    }
+  }
+  const labelOf = (node: PlanNode): string => {
+    const ids = groups.get(node.id);
+    if (!ids || ids.length === 0) return nodeLabel(node);
+    const power = ids.reduce((sum, id) => {
+      const c = state.nodes.find((n) => n.id === id);
+      return sum + (c?.kind === 'consumer' ? c.power : 0);
+    }, 0);
+    return `${node.name}\n${ids.length} ${czPlural(ids.length, 'spotřebič', 'spotřebiče', 'spotřebičů')} · ${formatNumber(power / 1000, 2)} kW`;
+  };
+  const moveNode = (id: Id, position: Point) => {
+    const node = state.nodes.find((n) => n.id === id);
+    if (!node) return;
+    const carried = (groups.get(id) ?? []).filter((c) => hiddenIds.has(c));
+    if (carried.length === 0) {
+      dispatch({ type: 'nodeUpdated', node: { ...node, position } });
+      return;
+    }
+    // A collapsed strip takes its consumers along.
+    const dx = position.x - node.position.x;
+    const dy = position.y - node.position.y;
+    const moves = [{ id, position }];
+    for (const c of state.nodes) {
+      if (carried.includes(c.id)) {
+        moves.push({ id: c.id, position: { x: c.position.x + dx, y: c.position.y + dy } });
+      }
+    }
+    dispatch({ type: 'nodesMoved', moves });
+  };
   const branchViews = state.branches
+    .filter((b) => !hiddenIds.has(b.to.nodeId))
     .map((b) =>
       branchView(
         catalog,
@@ -1148,8 +1215,9 @@ export function App() {
             cropRegions={cropRegions}
             onCropRegion={handleCropRegion}
             onCropRegionRemove={handleCropRegionRemove}
-            nodes={state.nodes}
-            nodeLabel={nodeLabel}
+            nodes={visibleNodes}
+            nodeLabel={labelOf}
+            nodeCounts={groups}
             selectedNodeId={selectedNodeId}
             onSelectNode={selectNode}
             onPlanClick={handlePlanClick}
@@ -1176,11 +1244,8 @@ export function App() {
                   }
                 : null
             }
-            onMoveNode={(id, position) => {
-              const node = state.nodes.find((n) => n.id === id);
-              if (node) dispatch({ type: 'nodeUpdated', node: { ...node, position } });
-            }}
-            nodeStatus={severities}
+            onMoveNode={moveNode}
+            nodeStatus={nodeStatus}
             markerScale={MARKER_SCALE[viewSettings.markerSize]}
             showLabels={viewSettings.labels}
             exportRef={exportRef}
@@ -1251,6 +1316,25 @@ export function App() {
             analysis={selectedNode ? analysis.nodes.get(selectedNode.id) : undefined}
             issues={selectedNode ? messagesFor(selectedNode.id) : []}
             usedOutputIds={usedOutputIds}
+            stripGroup={
+              selectedNode && groups.has(selectedNode.id) ? (
+                <StripGroup
+                  consumers={(groups.get(selectedNode.id) ?? []).flatMap((id) => {
+                    const c = state.nodes.find((n) => n.id === id);
+                    return c?.kind === 'consumer' ? [c] : [];
+                  })}
+                  expanded={expandedStrips.has(selectedNode.id)}
+                  onToggle={() =>
+                    setExpandedStrips((prev) => {
+                      const next = new Set(prev);
+                      if (!next.delete(selectedNode.id)) next.add(selectedNode.id);
+                      return next;
+                    })
+                  }
+                  onSelect={selectNode}
+                />
+              ) : null
+            }
             suggestions={
               <StripSuggestions
                 suggestions={stripSuggestions}

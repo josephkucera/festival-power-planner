@@ -145,12 +145,12 @@ export function ConsumersTable({ catalog, inventory }: { catalog: Catalog; inven
   );
 }
 
-/** Power strips to take along (shown with the cable list). */
+/** Power strips without a feed cable (fed ones are PES lines of the cable list). */
 export function StripsSummary({ catalog, inventory }: { catalog: Catalog; inventory: Inventory }) {
   if (inventory.strips.length === 0) return null;
   return (
     <p>
-      Zásuvkové lišty:{' '}
+      Lišty bez přívodního kabelu:{' '}
       {inventory.strips
         .map(
           (g) => `${g.count}× ${findConnector(catalog, g.connectorId).name}, ${g.sockets} zásuvek`,

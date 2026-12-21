@@ -166,3 +166,19 @@ export function applyStripSuggestion(
   });
   return { strip, removedBranchIds: suggestion.branchIds, branches: [feed, ...plugged] };
 }
+
+/** Consumers plugged into each power strip (strip id → consumer ids). */
+export function stripGroups(
+  nodes: readonly PlanNode[],
+  branches: readonly Branch[],
+): Map<Id, Id[]> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const groups = new Map<Id, Id[]>();
+  for (const b of branches) {
+    const start = byId.get(b.from.nodeId);
+    const end = byId.get(b.to.nodeId);
+    if (start?.kind !== 'distributor' || !start.strip || end?.kind !== 'consumer') continue;
+    groups.set(start.id, [...(groups.get(start.id) ?? []), end.id]);
+  }
+  return groups;
+}

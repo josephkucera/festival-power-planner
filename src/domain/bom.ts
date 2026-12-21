@@ -13,6 +13,11 @@ export interface BomLine {
   socketConnectorId: Id;
   /** Piece length in m. */
   length: number;
+  /**
+   * Sockets of the power strip at the end of the piece: the cable and the strip form one item
+   * (PES, an extension cable with a socket block). Null for a plain cable.
+   */
+  stripSockets: number | null;
   count: number;
 }
 
@@ -30,12 +35,16 @@ export interface Bom {
  * connector; the last piece ends with the connector the load needs, so a connector change shows
  * up as a special (adapter) cable in the list.
  */
-function branchPieces(branch: Branch, pieces: number[]) {
-  return pieces.map((length, i) => ({
-    length,
-    plugConnectorId: branch.fromConnectorId,
-    socketConnectorId: i === pieces.length - 1 ? branch.toConnectorId : branch.fromConnectorId,
-  }));
+function branchPieces(branch: Branch, pieces: number[], stripSockets: number | null) {
+  return pieces.map((length, i) => {
+    const last = i === pieces.length - 1;
+    return {
+      length,
+      plugConnectorId: branch.fromConnectorId,
+      socketConnectorId: last ? branch.toConnectorId : branch.fromConnectorId,
+      stripSockets: last ? stripSockets : null,
+    };
+  });
 }
 
 export function buildBom(
@@ -59,12 +68,16 @@ export function buildBom(
       unresolvedBranchIds.push(branch.id);
       continue;
     }
-    for (const piece of branchPieces(branch, pieces)) {
+    // A cable feeding a power strip ends in it: its last piece is a PES.
+    const end = nodes.find((n) => n.id === branch.to.nodeId);
+    const stripSockets = end?.kind === 'distributor' && end.strip ? end.outputs.length : null;
+    for (const piece of branchPieces(branch, pieces, stripSockets)) {
       const key = [
         branch.cableTypeId,
         piece.plugConnectorId,
         piece.socketConnectorId,
         piece.length,
+        piece.stripSockets ?? '',
       ].join('|');
       const line = grouped.get(key);
       if (line) line.count += 1;
@@ -83,6 +96,7 @@ export function buildBom(
       name(a.cableTypeId).localeCompare(name(b.cableTypeId), 'cs') ||
       a.plugConnectorId.localeCompare(b.plugConnectorId) ||
       a.socketConnectorId.localeCompare(b.socketConnectorId) ||
+      (a.stripSockets ?? 0) - (b.stripSockets ?? 0) ||
       a.length - b.length,
   );
   return { lines, metersByCableType, pieceCount, unresolvedBranchIds };
@@ -98,10 +112,12 @@ export function bomToCsv(catalog: Catalog, bom: Bom): string {
   for (const line of bom.lines) {
     const cable = findCableType(catalog, line.cableTypeId);
     rows.push([
-      cable.name,
+      line.stripSockets === null ? cable.name : `PES ${cable.name}`,
       csvNumber(cable.crossSection),
       findConnector(catalog, line.plugConnectorId).name,
-      findConnector(catalog, line.socketConnectorId).name,
+      line.stripSockets === null
+        ? findConnector(catalog, line.socketConnectorId).name
+        : `lišta ${line.stripSockets}× ${findConnector(catalog, line.socketConnectorId).name}`,
       csvNumber(line.length),
       String(line.count),
       csvNumber(line.length * line.count),

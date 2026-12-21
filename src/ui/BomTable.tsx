@@ -25,11 +25,25 @@ export function BomTable({ catalog, bom }: { catalog: Catalog; bom: Bom }) {
             const plug = findConnector(catalog, l.plugConnectorId);
             const socket = findConnector(catalog, l.socketConnectorId);
             return (
-              <tr key={`${l.cableTypeId}|${l.plugConnectorId}|${l.socketConnectorId}|${l.length}`}>
-                <td>{findCableType(catalog, l.cableTypeId).name}</td>
+              <tr
+                key={`${l.cableTypeId}|${l.plugConnectorId}|${l.socketConnectorId}|${l.length}|${l.stripSockets ?? ''}`}
+              >
+                <td>
+                  {l.stripSockets !== null && (
+                    <strong title="Prodlužovací kabel se zásuvkovou lištou na konci">PES </strong>
+                  )}
+                  {findCableType(catalog, l.cableTypeId).name}
+                </td>
                 <td>
                   {plug.name}
-                  {plug.id !== socket.id && <strong> → {socket.name}</strong>}
+                  {l.stripSockets !== null ? (
+                    <strong>
+                      {' '}
+                      → lišta {l.stripSockets}× {socket.name}
+                    </strong>
+                  ) : (
+                    plug.id !== socket.id && <strong> → {socket.name}</strong>
+                  )}
                 </td>
                 <td className="num">{formatNumber(l.length)} m</td>
                 <td className="num">{l.count} ks</td>

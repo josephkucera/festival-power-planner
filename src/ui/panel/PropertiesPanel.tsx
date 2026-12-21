@@ -43,6 +43,8 @@ interface Props {
   suggestions: ReactNode;
   /** Board outputs that have a cable. */
   usedOutputIds: ReadonlySet<string>;
+  /** Consumers plugged into the selected power strip. */
+  stripGroup?: ReactNode;
   analysis: NodeAnalysis | undefined;
   /** Messages of issues concerning the selected node. */
   issues: string[];
@@ -62,6 +64,7 @@ export function PropertiesPanel({
   issuesList,
   suggestions,
   usedOutputIds,
+  stripGroup,
   analysis,
   issues,
 }: Props) {
@@ -97,6 +100,7 @@ export function PropertiesPanel({
           usedOutputIds={usedOutputIds}
         />
       )}
+      {node.kind === 'distributor' && node.strip && stripGroup}
       {node.kind === 'distributor' && !node.strip && (
         <DistributorForm catalog={catalog} node={node} onChange={onChange} newId={newId} />
       )}

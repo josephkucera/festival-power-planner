@@ -64,7 +64,7 @@ export interface ConsumerTypeSummary {
   power: number;
 }
 
-/** Power strips of one kind (connector and socket count) to take along. */
+/** Power strips without a feed cable, of one kind (connector and socket count). */
 export interface StripGroup {
   connectorId: Id;
   sockets: number;
@@ -168,8 +168,9 @@ export function buildInventory(
     }
   }
   const strips: StripGroup[] = [];
+  // Fed strips are part of their cable (PES) in the cable list; only loose ones are listed.
   for (const d of distributors) {
-    if (!d.node.strip) continue;
+    if (!d.node.strip || d.feed) continue;
     const sockets = d.node.outputs.length;
     const group = strips.find(
       (g) => g.connectorId === d.node.inputConnectorId && g.sockets === sockets,

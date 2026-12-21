@@ -22,6 +22,8 @@ interface Props {
   onContextMenu: (client: Point) => void;
   /** Worst issue severity, shown as a badge. */
   status?: 'error' | 'warning' | 'info' | undefined;
+  /** Consumers plugged into a power strip, shown as a count. */
+  count?: number;
 }
 
 export function NodeShape({
@@ -34,6 +36,7 @@ export function NodeShape({
   onMove,
   onContextMenu,
   status,
+  count = 0,
 }: Props) {
   const s = SIZE * px;
   const iconUrl = node.kind === 'consumer' ? iconImageUrl(node.icon) : null;
@@ -139,6 +142,23 @@ export function NodeShape({
         fill="white"
         listening={false}
       />
+      {count > 0 && (
+        <Group x={s * 0.75} y={s * 0.3} listening={false}>
+          <Circle radius={8 * px} fill="#212529" stroke="white" strokeWidth={1.5 * px} />
+          <Text
+            text={String(count)}
+            x={-8 * px}
+            y={-8 * px}
+            width={16 * px}
+            height={16 * px}
+            align="center"
+            verticalAlign="middle"
+            fontSize={11 * px}
+            fontStyle="bold"
+            fill="white"
+          />
+        </Group>
+      )}
       {(status === 'error' || status === 'warning') && (
         <Group x={s / 2} y={-s / 2} listening={false}>
           <Circle

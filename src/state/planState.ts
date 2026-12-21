@@ -63,6 +63,8 @@ export type PlanAction =
   | { type: 'branchAdded'; branch: Branch }
   | { type: 'branchUpdated'; branch: Branch }
   | { type: 'branchRemoved'; id: Id }
+  /** Several nodes moved together, e.g. a strip with its consumers (one undo step). */
+  | { type: 'nodesMoved'; moves: { id: Id; position: Point }[] }
   /** A power strip replaces several cables (one undo step). */
   | { type: 'stripInserted'; change: StripChange }
   /** New routes for several branches at once (one undo step). */
@@ -132,6 +134,16 @@ function reduce(state: PlanState, action: PlanAction): PlanState {
       };
     case 'branchRemoved':
       return { ...state, branches: state.branches.filter((b) => b.id !== action.id) };
+    case 'nodesMoved': {
+      const moves = new Map(action.moves.map((m) => [m.id, m.position]));
+      return {
+        ...state,
+        nodes: state.nodes.map((n) => {
+          const position = moves.get(n.id);
+          return position ? { ...n, position } : n;
+        }),
+      };
+    }
     case 'stripInserted': {
       const removed = new Set(action.change.removedBranchIds);
       return {
