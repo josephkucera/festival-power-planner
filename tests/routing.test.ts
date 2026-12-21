@@ -117,6 +117,38 @@ describe('routing', () => {
     expect(cells).not.toBeNull();
   });
 
+  it('runs along walls instead of across the open room', () => {
+    // A 30 × 20 room with walls around; corners of the room are 10 px cells.
+    const room = Array.from({ length: 20 }, (_, r) =>
+      r === 0 || r === 19 ? '#'.repeat(30) : `#${'.'.repeat(28)}#`,
+    );
+    const hall = gridFrom(room);
+    const from = at(3, 3);
+    const to = at(26, 16);
+    const route = routeAroundWalls(hall, from, to);
+    if (!route) throw new Error('no route');
+    expect(route.length).toBeGreaterThan(0);
+    // The cable turns in a room corner rather than cutting diagonally through the middle.
+    const inCorner = (p: Point) => (p.x > 230 && p.y < 70) || (p.x < 70 && p.y > 130);
+    expect(route.some(inCorner)).toBe(true);
+    // No point of the route is in the middle of the room.
+    const path = [from, ...route, to];
+    for (let k = 1; k < path.length; k++) {
+      const a = path[k - 1] as Point;
+      const b = path[k] as Point;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const fromWall = Math.min(mid.x, 300 - mid.x, mid.y, 200 - mid.y);
+      expect(fromWall).toBeLessThan(45);
+    }
+  });
+
+  it('still goes straight when a cable runs along a wall anyway', () => {
+    const room = Array.from({ length: 10 }, (_, r) =>
+      r === 0 || r === 9 ? '#'.repeat(30) : `#${'.'.repeat(28)}#`,
+    );
+    expect(routeAroundWalls(gridFrom(room), at(2, 1), at(27, 1))).toEqual([]);
+  });
+
   it('does not cut wall corners diagonally', () => {
     const corner = gridFrom(['.#', '#.']);
     expect(findCellPath(corner, at(0, 0), at(1, 1))).toBeNull();

@@ -245,9 +245,55 @@ class Heap {
   }
 }
 
+/** Cables prefer to run along walls: a cell this many cells from a wall or more costs most. */
+const WALL_PREFERENCE_CELLS = 5;
+/** Extra cost per cell length in the open (2 = three times the cost of running along a wall). */
+const OPEN_FLOOR_PENALTY = 2;
+
+const distanceCache = new WeakMap<ObstacleGrid, Uint16Array>();
+
 /**
- * Shortest path between two points over passable cells (8 directions, no cutting of wall
- * corners). Points inside a wall (e.g. a node drawn on a wall line) start from the nearest
+ * Distance of each cell from the nearest wall in cells (8-neighbourhood; 0 = wall, 1 = next
+ * to a wall), capped at WALL_PREFERENCE_CELLS + 1. Without walls every cell is at the cap.
+ */
+export function wallDistance(grid: ObstacleGrid): Uint16Array {
+  const cached = distanceCache.get(grid);
+  if (cached) return cached;
+  const cap = WALL_PREFERENCE_CELLS + 1;
+  const n = grid.cols * grid.rows;
+  const dist = new Uint16Array(n).fill(cap);
+  let frontier: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (grid.walls[i] === 1) {
+      dist[i] = 0;
+      frontier.push(i);
+    }
+  }
+  for (let d = 1; d < cap && frontier.length > 0; d++) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const c = i % grid.cols;
+      const r = (i - c) / grid.cols;
+      for (const [dc, dr] of NEIGHBOURS8) {
+        const nc = c + dc;
+        const nr = r + dr;
+        if (nc < 0 || nr < 0 || nc >= grid.cols || nr >= grid.rows) continue;
+        const j = nr * grid.cols + nc;
+        if ((dist[j] ?? 0) <= d) continue;
+        dist[j] = d;
+        next.push(j);
+      }
+    }
+    frontier = next;
+  }
+  distanceCache.set(grid, dist);
+  return dist;
+}
+
+/**
+ * Cheapest path between two points over passable cells (8 directions, no cutting of wall
+ * corners). Cells along walls are cheaper than open floor, so cables follow walls unless a
+ * shortcut across the room saves a lot. Points inside a wall (e.g. a node drawn on a wall line) start from the nearest
  * free cell. Returns the cell centres from start to goal, or null when unreachable.
  */
 export function findCellPath(grid: ObstacleGrid, from: Point, to: Point): Point[] | null {
@@ -271,6 +317,7 @@ export function findCellPath(grid: ObstacleGrid, from: Point, to: Point): Point[
     const dr = Math.abs(Math.floor(i / grid.cols) - gr);
     return Math.max(dc, dr) + (Math.SQRT2 - 1) * Math.min(dc, dr);
   };
+  const distance = wallDistance(grid);
   const open = new Heap(f);
   g[start] = 0;
   f[start] = h(start);
@@ -294,7 +341,8 @@ export function findCellPath(grid: ObstacleGrid, from: Point, to: Point): Point[
       if (dc !== 0 && dr !== 0) {
         if (isBlocked(grid, r * grid.cols + nc) || isBlocked(grid, nr * grid.cols + c)) continue;
       }
-      const tentative = (g[i] ?? Infinity) + cost;
+      const away = Math.max(0, (distance[j] ?? 0) - 1) / WALL_PREFERENCE_CELLS;
+      const tentative = (g[i] ?? Infinity) + cost * (1 + OPEN_FLOOR_PENALTY * Math.min(1, away));
       if (tentative < (g[j] ?? Infinity)) {
         g[j] = tentative;
         f[j] = tentative + h(j);
@@ -350,18 +398,54 @@ export function simplifyPath(grid: ObstacleGrid, points: Point[], ignore?: Point
 }
 
 /**
- * Cable route from `from` to `to` around walls: intermediate waypoints only (the branch
- * starts and ends at its nodes). Empty when a straight cable is clear; null when the target
- * cannot be reached.
+ * Fewer points on a path without leaving it: a point is dropped only when it lies within
+ * `tolerance` of the straight segment that replaces it (Douglas–Peucker) and that segment is
+ * clear of walls. Unlike simplifyPath, the path keeps following walls.
+ */
+export function straightenPath(
+  grid: ObstacleGrid,
+  points: Point[],
+  tolerance: number,
+  ignore?: Point[],
+): Point[] {
+  if (points.length <= 2) return points;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack: [number, number][] = [[0, points.length - 1]];
+  while (stack.length > 0) {
+    const [i, j] = stack.pop() as [number, number];
+    if (j - i < 2) continue;
+    const a = points[i] as Point;
+    const b = points[j] as Point;
+    let worst = -1;
+    let worstIndex = (i + j) >> 1;
+    for (let k = i + 1; k < j; k++) {
+      const d = distanceToSegment(points[k] as Point, a, b);
+      if (d > worst) {
+        worst = d;
+        worstIndex = k;
+      }
+    }
+    if (worst <= tolerance && segmentFree(grid, a, b, ignore)) continue;
+    keep[worstIndex] = 1;
+    stack.push([i, worstIndex], [worstIndex, j]);
+  }
+  return points.filter((_, k) => keep[k] === 1);
+}
+
+/**
+ * Cable route from `from` to `to`: intermediate waypoints only (the branch starts and ends at
+ * its nodes). The route goes around walls and runs along them rather than across open floor;
+ * empty when the straight cable is the best way; null when the target cannot be reached.
  */
 export function routeAroundWalls(grid: ObstacleGrid, from: Point, to: Point): Point[] | null {
   const ends = [from, to];
-  if (segmentFree(grid, from, to, ends)) return [];
   const cells = findCellPath(grid, from, to);
   if (!cells) return null;
   // Round before simplifying, so the segments checked are exactly the ones stored.
   const rounded = cells.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
-  const path = simplifyPath(grid, [from, ...rounded, to], ends);
+  const path = straightenPath(grid, [from, ...rounded, to], grid.cell * 1.5, ends);
   return path.slice(1, -1);
 }
 
