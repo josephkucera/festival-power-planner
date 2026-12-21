@@ -748,12 +748,31 @@ button.danger {
     break-after: avoid;
   }
 
+  @page plan {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
+  .print-plan-page {
+    page: plan;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+    height: 190mm;
+  }
+
+  .print-plan-caption {
+    margin: 0 0 4pt;
+    font-size: 9pt;
+    color: #444;
+  }
+
   .print-plan {
     display: block;
-    max-width: 100%;
-    max-height: 170mm;
-    margin: 8pt auto;
-    border: 1px solid #999;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
   }
 
   .print-report table {

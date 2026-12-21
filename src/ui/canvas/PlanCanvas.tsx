@@ -80,6 +80,8 @@ interface Props {
 }
 
 const CALIBRATION_COLOR = '#d9480f';
+/** Width of the exported plan image in px (a landscape A4 page at about 300 dpi). */
+const EXPORT_WIDTH = 3300;
 const CROP_COLOR = '#1864ab';
 /** A click this close (screen px) to the last wall point finishes the wall. */
 const FINISH_RADIUS = 6;
@@ -222,36 +224,25 @@ export function PlanCanvas({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // Plan snapshot for printing: crop (or whole plan) extended to all nodes, at good resolution.
+  // Plan snapshot for printing: exactly the crop (or the whole plan), at good resolution.
   useEffect(() => {
     if (!exportRef) return;
     exportRef.current = () => {
       const stage = stageRef.current;
       if (!stage || !floorPlan) return null;
-      const margin = 60;
-      const parts: PlanRect[] = [
-        boundingRect(cropRegions) ?? {
-          x: 0,
-          y: 0,
-          width: floorPlan.width,
-          height: floorPlan.height,
-        },
-        ...nodes.map((n) => ({
-          x: n.position.x - margin,
-          y: n.position.y - margin,
-          width: 2 * margin,
-          height: 2 * margin,
-        })),
-      ];
-      const r = boundingRect(parts);
-      if (!r) return null;
+      const r = boundingRect(cropRegions) ?? {
+        x: 0,
+        y: 0,
+        width: floorPlan.width,
+        height: floorPlan.height,
+      };
       const s = view.scale;
       return stage.toDataURL({
         x: view.x + r.x * s,
         y: view.y + r.y * s,
         width: r.width * s,
         height: r.height * s,
-        pixelRatio: Math.min(4, 2400 / (r.width * s)),
+        pixelRatio: Math.min(6, EXPORT_WIDTH / (r.width * s)),
       });
     };
   });
@@ -521,7 +512,8 @@ export function PlanCanvas({
             ))}
           </Layer>
           <Layer listening={false}>
-            {calibration && (
+            {/* Once set, the scale is only shown while calibrating (not on the plan or in exports). */}
+            {calibration && tool === 'calibrate' && (
               <CalibrationMarker
                 a={calibration.a}
                 b={calibration.b}

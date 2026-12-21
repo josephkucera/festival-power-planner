@@ -64,6 +64,7 @@ import { routeAroundWalls } from '../domain/routing';
 import { wallCrossingIssues } from '../domain/analysis';
 import type { WallMode } from './tools';
 import { MARKER_SCALE, useViewSettings, type MarkerSize } from './viewSettings';
+import { assignCableLanes } from '../domain/cableLanes';
 import { PrintReport } from './PrintReport';
 import { initialPlanState, planHistoryReducer, type PlanAction } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
@@ -154,6 +155,20 @@ const CONNECT_PROBLEMS: Record<ConnectProblem, string> = {
 
 const BRANCH_COLOR_1F = '#0c8599';
 const BRANCH_COLOR_3F = '#5f3dc4';
+/** Colours for telling cables apart (no red or orange: those mark problems). */
+const CABLE_PALETTE = [
+  '#1c7ed6',
+  '#2f9e44',
+  '#9c36b5',
+  '#8d6e63',
+  '#d6336c',
+  '#0c8599',
+  '#94a30f',
+  '#364fc7',
+  '#495057',
+];
+/** Cables closer than this (m) along a stretch are drawn side by side. */
+const LANE_TOLERANCE_M = 0.3;
 
 const SEVERITY_COLORS = { error: '#e03131', warning: '#f08c00' } as const;
 const BRANCH_COLOR_CODES = new Set<Issue['code']>([
@@ -188,6 +203,7 @@ function branchView(
       width: 1.5,
       joined: false,
       plugged: true,
+      lane: 0,
     };
   }
   const threePhase = findConnector(catalog, branch.fromConnectorId).phases === 3;
@@ -208,6 +224,7 @@ function branchView(
     width: threePhase ? 4 : 3,
     joined: cables?.selection.ok === true && cables.selection.pieces.length > 1,
     plugged: false,
+    lane: 0,
   };
 }
 
@@ -285,6 +302,8 @@ export function App() {
   const [projectMenu, setProjectMenu] = useState<Point | null>(null);
   const [bomOpen, setBomOpen] = useState(false);
   const [printRequest, setPrintRequest] = useState(0);
+  /** While a print snapshot is taken: cables in distinct colours. */
+  const [exporting, setExporting] = useState(false);
   const [printJob, setPrintJob] = useState<{ id: number; image: string | null } | null>(null);
   /** Neutral information banner (e.g. restored project). */
   const [info, setInfo] = useState<string | null>(null);
@@ -637,9 +656,10 @@ export function App() {
   // Printing: deselect, take a plan snapshot on the next frame, then open the print dialog.
   useEffect(() => {
     if (printRequest === 0) return;
-    const frame = requestAnimationFrame(() =>
-      setPrintJob({ id: printRequest, image: exportRef.current?.() ?? null }),
-    );
+    const frame = requestAnimationFrame(() => {
+      setPrintJob({ id: printRequest, image: exportRef.current?.() ?? null });
+      setExporting(false);
+    });
     return () => cancelAnimationFrame(frame);
   }, [printRequest]);
   useEffect(() => {
@@ -648,6 +668,7 @@ export function App() {
 
   const requestPrint = () => {
     selectNode(null);
+    setExporting(true);
     setPrintRequest((n) => n + 1);
   };
 
@@ -900,7 +921,7 @@ export function App() {
     }
     dispatch({ type: 'nodesMoved', moves });
   };
-  const branchViews = state.branches
+  const baseBranchViews = state.branches
     .filter((b) => !hiddenIds.has(b.to.nodeId))
     .map((b) =>
       branchView(
@@ -913,6 +934,23 @@ export function App() {
       ),
     )
     .filter((v): v is BranchView => v !== null);
+  // Cables sharing a stretch are drawn side by side; in colour mode (and exports) each cable
+  // gets its own colour so it can be followed when wiring.
+  const lanes = assignCableLanes(
+    baseBranchViews.filter((v) => !v.plugged),
+    scale ? LANE_TOLERANCE_M / scale.metersPerPixel : 4,
+    CABLE_PALETTE.length,
+  );
+  const distinctColors = viewSettings.cableColors || exporting;
+  const branchViews = baseBranchViews.map((v): BranchView => {
+    const lane = lanes.get(v.id);
+    if (!lane) return v;
+    return {
+      ...v,
+      lane: lane.offset,
+      color: distinctColors ? (CABLE_PALETTE[lane.color] ?? v.color) : v.color,
+    };
+  });
   const nameOfIssue = (issue: Issue) => issueSubject(issue, state.nodes, state.branches);
   const messagesFor = (id: Id) =>
     analysis.issues
@@ -1488,6 +1526,14 @@ export function App() {
                 onChange={(e) => setViewSettings((v) => ({ ...v, labels: e.target.checked }))}
               />{' '}
               Popisky
+            </label>
+            <label title="Každý kabel vlastní barvou (v exportu vždy)">
+              <input
+                type="checkbox"
+                checked={viewSettings.cableColors}
+                onChange={(e) => setViewSettings((v) => ({ ...v, cableColors: e.target.checked }))}
+              />{' '}
+              Barvy kabelů
             </label>
           </span>
         )}

@@ -1,5 +1,6 @@
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { Circle, Group, Line, Text } from 'react-konva';
+import { offsetPolyline } from '../../domain/cableLanes';
 import { longestSegmentLabel, nearestSegmentIndex } from '../../domain/geometry';
 import type { Point } from '../../domain/model';
 
@@ -16,7 +17,12 @@ export interface BranchView {
   joined: boolean;
   /** Consumer plugged straight into a power strip (no cable): drawn dotted. */
   plugged: boolean;
+  /** Parallel lane (0, ±1, ±2 …) when cables run on top of each other. */
+  lane: number;
 }
+
+/** Gap between parallel cables in screen px, added to the line width. */
+const LANE_GAP = 2;
 
 const SELECTION_COLOR = '#f59f00';
 /** Label box width in screen px; text is centred on the segment midpoint. */
@@ -45,7 +51,12 @@ export function BranchShape({
   onContextMenu,
 }: Props) {
   const route = view.points.slice(1, -1);
-  const label = longestSegmentLabel(view.points);
+  // Drawn shifted into its lane; editing still works on the real route.
+  const drawn =
+    view.lane === 0
+      ? view.points
+      : offsetPolyline(view.points, view.lane * (view.width + LANE_GAP) * px);
+  const label = longestSegmentLabel(drawn);
 
   const insertWaypoint = (e: KonvaEventObject<MouseEvent>) => {
     const p = e.target.getStage()?.getRelativePointerPosition();
@@ -61,7 +72,7 @@ export function BranchShape({
     <Group>
       {selected && (
         <Line
-          points={flat(view.points)}
+          points={flat(drawn)}
           stroke={SELECTION_COLOR}
           strokeWidth={(view.width + 6) * px}
           opacity={0.5}
@@ -71,7 +82,7 @@ export function BranchShape({
         />
       )}
       <Line
-        points={flat(view.points)}
+        points={flat(drawn)}
         stroke={view.color}
         strokeWidth={view.width * px}
         hitStrokeWidth={14 * px}

@@ -34,16 +34,22 @@ export function PrintReport({
 
   return (
     <div className="print-report">
+      {image && (
+        // The plan gets a landscape page of its own, to find one's way when wiring.
+        <section className="print-plan-page">
+          <p className="print-plan-caption">
+            Plán elektrického zapojení – {state.floorPlan?.fileName ?? 'půdorys'}
+            {state.floorPlan?.page ? `, strana ${state.floorPlan.page.number}` : ''}
+          </p>
+          <img className="print-plan" src={image} alt="Půdorys se zapojením" />
+        </section>
+      )}
       <h1>Plán elektrického zapojení</h1>
       <p>
         {state.floorPlan?.fileName ?? 'Bez půdorysu'}
         {state.floorPlan?.page ? `, strana ${state.floorPlan.page.number}` : ''} ·{' '}
         {new Date().toLocaleString('cs-CZ')}
-        {state.scale
-          ? ` · měřítko 1 m = ${formatNumber(1 / state.scale.metersPerPixel, 1)} px`
-          : ''}
       </p>
-      {image && <img className="print-plan" src={image} alt="Půdorys se zapojením" />}
 
       <h2>Souhrn</h2>
       <p>
