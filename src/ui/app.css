@@ -991,3 +991,9 @@ kbd {
   min-width: 6.5em;
   font-variant-numeric: tabular-nums;
 }
+
+.consumer-icon-img {
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.25em;
+}

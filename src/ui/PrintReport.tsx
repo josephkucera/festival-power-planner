@@ -8,6 +8,7 @@ import type { PlanState } from '../state/planState';
 import { BomTable } from './BomTable';
 import { formatNumber } from './format';
 import { issueMessage } from './issueText';
+import { ConsumerIcon } from './ConsumerIcon';
 
 interface Props {
   catalog: Catalog;
@@ -94,7 +95,7 @@ export function PrintReport({ catalog, state, analysis, bom, image, issueSubject
             return (
               <tr key={c.id}>
                 <td>
-                  {c.icon} {c.name}
+                  <ConsumerIcon icon={c.icon} /> {c.name}
                 </td>
                 <td>{findConnector(catalog, c.plugConnectorId).name}</td>
                 <td className="num">{formatNumber(c.power)} W</td>

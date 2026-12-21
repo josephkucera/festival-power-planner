@@ -22,6 +22,7 @@ import { formatNumber } from '../format';
 import { NODE_KIND_LABELS } from '../nodeStyle';
 import { PhaseTiles } from './LoadSummary';
 import { NumberField } from './NumberField';
+import { iconText } from '../consumerIcons';
 
 interface Props {
   catalog: Catalog;
@@ -312,7 +313,7 @@ function ConsumerForm({
             {!type && <option value="">(typ už v knihovně není)</option>}
             {types.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.icon} {t.name}
+                {iconText(t.icon)} {t.name}
               </option>
             ))}
           </select>

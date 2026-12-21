@@ -1,107 +1,27 @@
 [
   {
     "id": "example-espresso-2gr",
-    "name": "Kávovar 2 páky",
-    "icon": "☕",
+    "name": "Kávovar",
+    "icon": "espresso",
     "plugConnectorId": "cee-400-16",
     "power": 5000,
     "powerFactor": 1
   },
   {
-    "id": "example-espresso-3gr",
-    "name": "Kávovar 3 páky",
-    "icon": "☕",
-    "plugConnectorId": "cee-400-16",
-    "power": 7000,
-    "powerFactor": 1
-  },
-  {
-    "id": "example-espresso-1gr",
-    "name": "Kávovar 1 páka",
-    "icon": "☕",
-    "plugConnectorId": "schuko-230-16",
-    "power": 2500,
-    "powerFactor": 1
-  },
-  {
-    "id": "example-grinder",
-    "name": "Mlýnek na kávu",
-    "icon": "⚙️",
-    "plugConnectorId": "schuko-230-16",
-    "power": 800,
-    "powerFactor": 0.85
-  },
-  {
-    "id": "example-batch-brewer",
-    "name": "Překapávač (batch brew)",
-    "icon": "💧",
-    "plugConnectorId": "schuko-230-16",
-    "power": 3000,
-    "powerFactor": 1
-  },
-  {
     "id": "example-kettle",
-    "name": "Varná konvice",
+    "name": "Konvice",
     "icon": "💧",
     "plugConnectorId": "schuko-230-16",
     "power": 2000,
     "powerFactor": 1
   },
   {
-    "id": "example-water-boiler",
-    "name": "Zásobník horké vody",
-    "icon": "🔥",
+    "id": "example-grinder",
+    "name": "Mlýnek",
+    "icon": "⚙️",
     "plugConnectorId": "schuko-230-16",
-    "power": 3000,
-    "powerFactor": 1
-  },
-  {
-    "id": "example-fridge",
-    "name": "Chladnička",
-    "icon": "🧊",
-    "plugConnectorId": "schuko-230-16",
-    "power": 300,
-    "powerFactor": 0.8
-  },
-  {
-    "id": "example-milk-fridge",
-    "name": "Chladnička na mléko (pod pult)",
-    "icon": "🥛",
-    "plugConnectorId": "schuko-230-16",
-    "power": 150,
-    "powerFactor": 0.8
-  },
-  {
-    "id": "example-ice-machine",
-    "name": "Výrobník ledu",
-    "icon": "🧊",
-    "plugConnectorId": "schuko-230-16",
-    "power": 500,
-    "powerFactor": 0.8
-  },
-  {
-    "id": "example-blender",
-    "name": "Mixér",
-    "icon": "🌀",
-    "plugConnectorId": "schuko-230-16",
-    "power": 1500,
-    "powerFactor": 0.9
-  },
-  {
-    "id": "example-dishwasher",
-    "name": "Myčka nádobí",
-    "icon": "🍳",
-    "plugConnectorId": "cee-400-16",
-    "power": 6500,
-    "powerFactor": 1
-  },
-  {
-    "id": "example-roaster-small",
-    "name": "Pražička (malá, ukázková)",
-    "icon": "🔥",
-    "plugConnectorId": "cee-400-16",
-    "power": 4500,
-    "powerFactor": 1
+    "power": 800,
+    "powerFactor": 0.85
   },
   {
     "id": "example-pos",
@@ -112,35 +32,27 @@
     "powerFactor": 0.9
   },
   {
-    "id": "example-laptop",
-    "name": "Notebook / tablet",
-    "icon": "💻",
-    "plugConnectorId": "schuko-230-16",
-    "power": 90,
-    "powerFactor": 0.9
-  },
-  {
     "id": "example-lights",
-    "name": "Osvětlení stánku",
+    "name": "Světlo",
     "icon": "💡",
     "plugConnectorId": "schuko-230-16",
-    "power": 400,
+    "power": 100,
     "powerFactor": 0.95
   },
   {
-    "id": "example-screen",
-    "name": "Obrazovka / TV",
-    "icon": "📺",
+    "id": "example-laptop",
+    "name": "Počítač",
+    "icon": "💻",
     "plugConnectorId": "schuko-230-16",
-    "power": 200,
+    "power": 150,
     "powerFactor": 0.9
   },
   {
-    "id": "example-sound",
-    "name": "Ozvučení (malé)",
-    "icon": "🔊",
+    "id": "example-screen",
+    "name": "Televize",
+    "icon": "📺",
     "plugConnectorId": "schuko-230-16",
-    "power": 500,
+    "power": 200,
     "powerFactor": 0.9
   }
 ]

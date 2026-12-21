@@ -6,6 +6,7 @@ import { loadCurrent } from '../domain/current';
 import type { ConsumerType } from '../domain/model';
 import { CONSUMER_ICONS } from './consumerIcons';
 import { formatNumber, parsePositiveNumber } from './format';
+import { ConsumerIcon } from './ConsumerIcon';
 
 const PROBLEM_TEXT: Record<ConsumerTypeProblem, string> = {
   'name-empty': 'Zadejte název.',
@@ -107,7 +108,7 @@ export function ConsumerTypeDialog({
                 className={`icon-option${icon === i.icon ? ' selected' : ''}`}
                 onClick={() => setIcon(i.icon)}
               >
-                {i.icon}
+                <ConsumerIcon icon={i.icon} />
               </button>
             ))}
           </div>

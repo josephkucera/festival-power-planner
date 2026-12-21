@@ -1,7 +1,9 @@
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { Circle, Group, Rect, Text } from 'react-konva';
+import { Circle, Group, Image, Rect, Text } from 'react-konva';
 import type { PlanNode, Point } from '../../domain/model';
 import { NODE_COLORS, NODE_LETTERS } from '../nodeStyle';
+import { iconImageUrl } from '../consumerIcons';
+import { useImage } from './useImage';
 
 /** Symbol size in screen px (constant regardless of zoom). */
 const SIZE = 28;
@@ -34,6 +36,8 @@ export function NodeShape({
   status,
 }: Props) {
   const s = SIZE * px;
+  const iconUrl = node.kind === 'consumer' ? iconImageUrl(node.icon) : null;
+  const iconImage = useImage(iconUrl ?? undefined);
   const color = NODE_COLORS[node.kind];
   const setCursor = (e: KonvaEventObject<MouseEvent>, cursor: string) => {
     const container = e.target.getStage()?.container();
@@ -89,8 +93,18 @@ export function NodeShape({
           {...outline}
         />
       )}
+      {iconImage && (
+        <Image
+          image={iconImage}
+          x={-s * 0.32}
+          y={-s * 0.32}
+          width={s * 0.64}
+          height={s * 0.64}
+          listening={false}
+        />
+      )}
       <Text
-        text={node.kind === 'consumer' ? node.icon : NODE_LETTERS[node.kind]}
+        text={iconUrl ? '' : node.kind === 'consumer' ? node.icon : NODE_LETTERS[node.kind]}
         x={-s / 2}
         y={-s / 2}
         width={s}

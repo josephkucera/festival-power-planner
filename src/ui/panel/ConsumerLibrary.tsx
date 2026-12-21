@@ -2,6 +2,7 @@ import type { Catalog } from '../../domain/catalog';
 import { findConnector } from '../../domain/catalog';
 import type { ConsumerType, Id } from '../../domain/model';
 import { formatNumber } from '../format';
+import { ConsumerIcon } from '../ConsumerIcon';
 
 interface Props {
   catalog: Catalog;
@@ -41,7 +42,9 @@ export function ConsumerLibrary({
           return (
             <li key={t.id} className={t.id === placingTypeId ? 'placing' : ''}>
               <button className="type-main" onClick={() => onPlace(t)} title="Umístit do půdorysu">
-                <span className="type-icon">{t.icon}</span>
+                <span className="type-icon">
+                  <ConsumerIcon icon={t.icon} />
+                </span>
                 <span className="type-text">
                   <span className="type-name">{t.name}</span>
                   <span className="type-meta">

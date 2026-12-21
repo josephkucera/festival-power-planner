@@ -81,6 +81,7 @@ import {
 import { PagePickerDialog } from './PagePickerDialog';
 import { czPlural, formatNumber, formatPieces } from './format';
 import './app.css';
+import { iconText } from './consumerIcons';
 
 const newId = () => crypto.randomUUID();
 
@@ -1075,7 +1076,7 @@ export function App() {
             {floorPlan && isPlaceTool(tool) && (
               <div className="banner banner-info">
                 {tool === 'place-consumer' && placingType
-                  ? `Umísťujete: ${placingType.icon} ${placingType.name}. Typ změníte v knihovně vpravo. `
+                  ? `Umísťujete: ${iconText(placingType.icon)} ${placingType.name}. Typ změníte v knihovně vpravo. `
                   : ''}
                 Klikněte do půdorysu pro umístění prvku. Esc ukončí umísťování.
               </div>
