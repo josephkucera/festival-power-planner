@@ -19,7 +19,7 @@ import {
   withSourceConnector,
 } from '../../domain/nodes';
 import { formatNumber } from '../format';
-import { NODE_KIND_LABELS } from '../nodeStyle';
+import { NODE_KIND_LABELS, styleKindOf } from '../nodeStyle';
 import { PhaseTiles } from './LoadSummary';
 import { NumberField } from './NumberField';
 import { iconText } from '../consumerIcons';
@@ -39,6 +39,10 @@ interface Props {
   library: ReactNode;
   /** Issues list shown when nothing is selected. */
   issuesList: ReactNode;
+  /** Power strip suggestions shown when nothing is selected. */
+  suggestions: ReactNode;
+  /** Board outputs that have a cable. */
+  usedOutputIds: ReadonlySet<string>;
   analysis: NodeAnalysis | undefined;
   /** Messages of issues concerning the selected node. */
   issues: string[];
@@ -56,19 +60,23 @@ export function PropertiesPanel({
   onDeriveType,
   library,
   issuesList,
+  suggestions,
+  usedOutputIds,
   analysis,
   issues,
 }: Props) {
   if (!node) {
-    const count = (kind: PlanNode['kind']) => nodes.filter((n) => n.kind === kind).length;
+    const count = (kind: ReturnType<typeof styleKindOf>) =>
+      nodes.filter((n) => styleKindOf(n) === kind).length;
     return (
       <aside className="panel">
         <h2>Prvky</h2>
         <p className="muted">
-          Přípojky: {count('source')} · Rozvaděče: {count('distributor')} · Spotřebiče:{' '}
-          {count('consumer')}
+          Přípojky: {count('source')} · Rozvaděče: {count('distributor')} · Lišty: {count('strip')}{' '}
+          · Spotřebiče: {count('consumer')}
         </p>
         <p className="muted small">Prvek vyberete kliknutím a přesunete tažením v režimu Posun.</p>
+        {suggestions}
         {issuesList}
         {library}
       </aside>
@@ -77,10 +85,19 @@ export function PropertiesPanel({
 
   return (
     <aside className="panel" key={node.id}>
-      <h2>{NODE_KIND_LABELS[node.kind]}</h2>
+      <h2>{NODE_KIND_LABELS[styleKindOf(node)]}</h2>
       <TextField label="Název" value={node.name} onCommit={(name) => onChange({ ...node, name })} />
       {node.kind === 'source' && <SourceForm catalog={catalog} node={node} onChange={onChange} />}
-      {node.kind === 'distributor' && (
+      {node.kind === 'distributor' && node.strip && (
+        <StripForm
+          catalog={catalog}
+          node={node}
+          onChange={onChange}
+          newId={newId}
+          usedOutputIds={usedOutputIds}
+        />
+      )}
+      {node.kind === 'distributor' && !node.strip && (
         <DistributorForm catalog={catalog} node={node} onChange={onChange} newId={newId} />
       )}
       {node.kind === 'consumer' && (
@@ -147,6 +164,73 @@ function SourceForm({
       />
       <p className="muted">
         {node.voltage} V, {node.phases === 3 ? 'třífázová' : 'jednofázová'}
+      </p>
+    </>
+  );
+}
+
+/** Power strip: one connector type for the plug and all sockets, and a socket count. */
+function StripForm({
+  catalog,
+  node,
+  onChange,
+  newId,
+  usedOutputIds,
+}: {
+  catalog: Catalog;
+  node: Distributor;
+  onChange: (n: Distributor) => void;
+  newId: () => string;
+  usedOutputIds: ReadonlySet<string>;
+}) {
+  const used = node.outputs.filter((o) => usedOutputIds.has(o.id)).length;
+  const setConnector = (c: ConnectorSpec) =>
+    onChange({
+      ...node,
+      inputConnectorId: c.id,
+      outputs: node.outputs.map((o) => ({
+        ...o,
+        socketConnectorId: c.id,
+        breakerCurrent: c.ratedCurrent,
+        phase: c.phases === 3 ? 'L123' : 'L1',
+      })),
+    });
+  const setCount = (count: number) => {
+    const connector = findConnector(catalog, node.inputConnectorId);
+    let outputs = [...node.outputs];
+    while (outputs.length < count) {
+      outputs.push({
+        id: newId(),
+        socketConnectorId: connector.id,
+        breakerCurrent: connector.ratedCurrent,
+        phase: connector.phases === 3 ? 'L123' : 'L1',
+      });
+    }
+    // Remove free sockets only, from the end.
+    for (let i = outputs.length - 1; i >= 0 && outputs.length > count; i--) {
+      const o = outputs[i];
+      if (o && !usedOutputIds.has(o.id)) outputs = outputs.filter((x) => x !== o);
+    }
+    onChange({ ...node, outputs });
+  };
+  return (
+    <>
+      <ConnectorSelect
+        label="Zástrčka a zásuvky"
+        connectors={catalog.connectors}
+        value={node.inputConnectorId}
+        onChange={setConnector}
+      />
+      <NumberField
+        label="Počet zásuvek"
+        value={node.outputs.length}
+        unit="ks"
+        max={12}
+        onCommit={(v) => setCount(Math.max(1, used, Math.round(v)))}
+      />
+      <p className="small muted">
+        Obsazeno {used} z {node.outputs.length}. Spotřebiče se zapojují přímo do lišty, kabel se k
+        nim nepočítá. Lišta nemá jistič – chrání ji jistič výstupu, ze kterého je napájená.
       </p>
     </>
   );

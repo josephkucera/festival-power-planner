@@ -1,6 +1,10 @@
 import type { Point, Scale } from './model';
 
 /** Length of a polyline in pixels. */
+export function distance(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
 export function polylineLength(points: readonly Point[]): number {
   let length = 0;
   points.forEach((b, i) => {

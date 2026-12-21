@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { branchCables, freeOutputs, supplyProblem, withBranchOutput } from '../../domain/branches';
+import {
+  branchCables,
+  freeOutputs,
+  isDirectPlug,
+  supplyProblem,
+  withBranchOutput,
+} from '../../domain/branches';
 import type { Catalog } from '../../domain/catalog';
 import { findConnector } from '../../domain/catalog';
 import type { BranchAnalysis } from '../../domain/analysis';
@@ -41,6 +47,8 @@ export function BranchPanel({
   const fromConnector = findConnector(catalog, branch.fromConnectorId);
   const toConnector = findConnector(catalog, branch.toConnectorId);
   const cables = branchCables(catalog, branch, nodes, scale);
+  // Plugged straight into a power strip: no cable to choose or measure.
+  const direct = isDirectPlug(branch, nodes);
   const pct = formatNumber(catalog.settings.lengthReserve * 100, 0);
 
   const setOverride = (override: CableOverride | undefined) => {
@@ -55,7 +63,7 @@ export function BranchPanel({
 
   return (
     <aside className="panel" key={branch.id}>
-      <h2>Kabel</h2>
+      <h2>{direct ? 'Zapojení do lišty' : 'Kabel'}</h2>
       <dl className="props">
         <dt>Od</dt>
         <dd>{start?.name ?? '?'}</dd>
@@ -65,7 +73,7 @@ export function BranchPanel({
 
       {start?.kind === 'distributor' && (
         <div className="field">
-          <label htmlFor="branch-output">Výstup rozvaděče</label>
+          <label htmlFor="branch-output">{direct ? 'Zásuvka lišty' : 'Výstup rozvaděče'}</label>
           <select
             id="branch-output"
             value={branch.from.outputId}
@@ -96,7 +104,12 @@ export function BranchPanel({
         </div>
       )}
 
-      <div className="field">
+      {direct && (
+        <p className="small muted">
+          Spotřebič je zapojený přímo do zásuvkové lišty, kabel se nepočítá.
+        </p>
+      )}
+      <div className="field" hidden={direct}>
         <label htmlFor="branch-cable">Typ kabelu</label>
         <select
           id="branch-cable"
@@ -124,7 +137,10 @@ export function BranchPanel({
           <PhaseTiles loads={analysis.phaseLoads} />
           <p className="small">
             {formatNumber(analysis.current, 1)} A z {formatNumber(analysis.limit, 1)} A (limit:{' '}
-            {LIMITED_BY[analysis.limitedBy]}) – {formatNumber(analysis.utilization * 100, 0)} %
+            {direct && analysis.limitedBy === 'breaker'
+              ? 'zásuvka'
+              : LIMITED_BY[analysis.limitedBy]}
+            ) – {formatNumber(analysis.utilization * 100, 0)} %
           </p>
           <UtilizationMeter
             ratio={analysis.utilization}
@@ -144,104 +160,110 @@ export function BranchPanel({
         </p>
       ))}
 
-      <h3>Délka</h3>
-      {!cables ? (
-        <p className="muted">Pro výpočet délek nastavte měřítko (Kalibrovat měřítko).</p>
-      ) : (
+      {!direct && (
         <>
-          <dl className="props">
-            <dt>Trasa</dt>
-            <dd>{formatNumber(cables.routeLength, 1)} m</dd>
-            <dt>Potřeba</dt>
-            <dd>
-              {formatNumber(cables.required, 1)} m{' '}
-              <span className="muted small">
-                {branch.override?.requiredLength !== undefined ? '(ručně)' : `(+${pct} % rezerva)`}
-              </span>
-            </dd>
-            <dt>Kabely</dt>
-            <dd>
-              {cables.selection.ok ? (
-                <>
-                  {formatPieces(cables.selection.pieces)}
-                  {cables.selection.joined && (
-                    <span className="muted small">
-                      {' '}
-                      ({cables.selection.pieces.length} kusy spojené)
-                    </span>
+          <h3>Délka</h3>
+          {!cables ? (
+            <p className="muted">Pro výpočet délek nastavte měřítko (Kalibrovat měřítko).</p>
+          ) : (
+            <>
+              <dl className="props">
+                <dt>Trasa</dt>
+                <dd>{formatNumber(cables.routeLength, 1)} m</dd>
+                <dt>Potřeba</dt>
+                <dd>
+                  {formatNumber(cables.required, 1)} m{' '}
+                  <span className="muted small">
+                    {branch.override?.requiredLength !== undefined
+                      ? '(ručně)'
+                      : `(+${pct} % rezerva)`}
+                  </span>
+                </dd>
+                <dt>Kabely</dt>
+                <dd>
+                  {cables.selection.ok ? (
+                    <>
+                      {formatPieces(cables.selection.pieces)}
+                      {cables.selection.joined && (
+                        <span className="muted small">
+                          {' '}
+                          ({cables.selection.pieces.length} kusy spojené)
+                        </span>
+                      )}
+                      {cables.selection.manual && <span className="muted small"> (ručně)</span>}
+                    </>
+                  ) : (
+                    <span className="warning">nestačí</span>
                   )}
-                  {cables.selection.manual && <span className="muted small"> (ručně)</span>}
-                </>
-              ) : (
-                <span className="warning">nestačí</span>
+                </dd>
+              </dl>
+              {!cables.selection.ok && (
+                <p className="warning small">
+                  Trasa je delší, než pokryje {catalog.settings.maxPiecesPerBranch} spojených kusů.
+                  Zkraťte trasu nebo zadejte kusy ručně.
+                </p>
               )}
-            </dd>
-          </dl>
-          {!cables.selection.ok && (
-            <p className="warning small">
-              Trasa je delší, než pokryje {catalog.settings.maxPiecesPerBranch} spojených kusů.
-              Zkraťte trasu nebo zadejte kusy ručně.
-            </p>
+              {cables.selection.ok && cables.selection.surplus < 0 && (
+                <p className="warning small">Ručně zadané kusy jsou kratší než potřebná délka.</p>
+              )}
+              {cables.selection.ok && cables.selection.joinedAlternative && (
+                <p className="info small">
+                  Velký přebytek kabelu. Alternativa se spojením:{' '}
+                  {formatPieces(cables.selection.joinedAlternative.pieces)}.
+                </p>
+              )}
+            </>
           )}
-          {cables.selection.ok && cables.selection.surplus < 0 && (
-            <p className="warning small">Ručně zadané kusy jsou kratší než potřebná délka.</p>
-          )}
-          {cables.selection.ok && cables.selection.joinedAlternative && (
-            <p className="info small">
-              Velký přebytek kabelu. Alternativa se spojením:{' '}
-              {formatPieces(cables.selection.joinedAlternative.pieces)}.
-            </p>
+
+          <h3>Ruční úprava</h3>
+          <OverrideField
+            label="Potřebná délka (m)"
+            placeholder="automaticky"
+            value={
+              branch.override?.requiredLength !== undefined
+                ? formatNumber(branch.override.requiredLength)
+                : ''
+            }
+            parse={(text) => parsePositiveNumber(text)}
+            onCommit={(requiredLength) => {
+              const { pieces } = branch.override ?? {};
+              setOverride({
+                ...(pieces ? { pieces } : {}),
+                ...(requiredLength !== null ? { requiredLength } : {}),
+              });
+            }}
+          />
+          <OverrideField
+            label="Kusy kabelu (např. 10+5)"
+            placeholder="automaticky"
+            value={
+              branch.override?.pieces
+                ? branch.override.pieces.map((p) => formatNumber(p)).join(' + ')
+                : ''
+            }
+            parse={(text) => parsePieces(text)}
+            onCommit={(pieces) => {
+              const { requiredLength } = branch.override ?? {};
+              setOverride({
+                ...(requiredLength !== undefined ? { requiredLength } : {}),
+                ...(pieces ? { pieces } : {}),
+              });
+            }}
+          />
+          {branch.override && (
+            <button onClick={() => setOverride(undefined)}>Zpět na automatický výpočet</button>
           )}
         </>
       )}
 
-      <h3>Ruční úprava</h3>
-      <OverrideField
-        label="Potřebná délka (m)"
-        placeholder="automaticky"
-        value={
-          branch.override?.requiredLength !== undefined
-            ? formatNumber(branch.override.requiredLength)
-            : ''
-        }
-        parse={(text) => parsePositiveNumber(text)}
-        onCommit={(requiredLength) => {
-          const { pieces } = branch.override ?? {};
-          setOverride({
-            ...(pieces ? { pieces } : {}),
-            ...(requiredLength !== null ? { requiredLength } : {}),
-          });
-        }}
-      />
-      <OverrideField
-        label="Kusy kabelu (např. 10+5)"
-        placeholder="automaticky"
-        value={
-          branch.override?.pieces
-            ? branch.override.pieces.map((p) => formatNumber(p)).join(' + ')
-            : ''
-        }
-        parse={(text) => parsePieces(text)}
-        onCommit={(pieces) => {
-          const { requiredLength } = branch.override ?? {};
-          setOverride({
-            ...(requiredLength !== undefined ? { requiredLength } : {}),
-            ...(pieces ? { pieces } : {}),
-          });
-        }}
-      />
-      {branch.override && (
-        <button onClick={() => setOverride(undefined)}>Zpět na automatický výpočet</button>
-      )}
-
       <div className="panel-actions">
-        {onRouteAround && (
+        {onRouteAround && !direct && (
           <button onClick={onRouteAround} title="Najde nejkratší trasu, která nevede přes zdi">
             Vést kolem zdí
           </button>
         )}
         <button className="danger" onClick={() => onDelete(branch)}>
-          Smazat kabel
+          {direct ? 'Odpojit od lišty' : 'Smazat kabel'}
         </button>
       </div>
     </aside>

@@ -163,4 +163,35 @@ describe('wall crossing issues', () => {
     const around = routeAroundWalls(grid, at(2, 2), at(8, 2)) ?? [];
     expect(wallCrossingIssues(grid, nodes, [{ ...branch, route: around }])).toEqual([]);
   });
+
+  it('never returns a route that the wall check rejects', () => {
+    // Cell sizes that are not whole pixels; a wall with a free end to route around.
+    let routed = 0;
+    for (const cell of [4.98837, 5.3, 7.3, 9.71]) {
+      const cols = 60;
+      const rows = 50;
+      const coverage = new Float32Array(cols * rows);
+      for (let r = 0; r < 30; r++) coverage[r * cols + 30] = 1;
+      for (let r = 0; r < 30; r++) coverage[r * cols + 31] = 1;
+      const grid = buildObstacleGrid({
+        cols,
+        rows,
+        cell,
+        coverage,
+        passages: [],
+        walls: [],
+        wallThickness: 0,
+        cropRegions: [],
+      });
+      for (let k = 0; k < 400; k++) {
+        const from = { x: 3 + ((k * 37.7) % (28 * cell)), y: 3 + ((k * 53.3) % (45 * cell)) };
+        const to = { x: 33 * cell + ((k * 29.1) % (25 * cell)), y: 3 + ((k * 71.9) % (28 * cell)) };
+        const route = routeAroundWalls(grid, from, to);
+        if (!route || route.length === 0) continue;
+        routed++;
+        expect(crossesWall(grid, [from, ...route, to])).toBe(false);
+      }
+    }
+    expect(routed).toBeGreaterThan(100);
+  });
 });

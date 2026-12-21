@@ -146,6 +146,8 @@ export const SETTINGS_RANGES: Record<
   phaseImbalanceMinCurrent: { min: 0, max: 1000 },
   voltageDropWarnPercent: { min: 0, max: 100, exclusiveMin: true },
   conductivity: { min: 0, max: 100, exclusiveMin: true },
+  stripSocketCount: { min: 1, max: 12, integer: true },
+  stripRadius: { min: 0, max: 100, exclusiveMin: true },
 };
 
 export function settingInRange(key: keyof PlanningSettings, value: number): boolean {
@@ -169,6 +171,7 @@ function defaultsProblems(catalog: Catalog): CatalogProblem[] {
     ['sourceConnectorId', d.sourceConnectorId],
     ['distributorInputConnectorId', d.distributorInputConnectorId],
     ['consumerPlugConnectorId', d.consumerPlugConnectorId],
+    ['stripConnectorId', d.stripConnectorId],
     ...d.distributorOutputConnectorIds.map((id): [keyof ElementDefaults, Id] => [
       'distributorOutputConnectorIds',
       id,
@@ -466,6 +469,9 @@ export function parseCatalog(data: unknown, fallback: Catalog): Catalog | null {
     consumerPowerFactor: isNum(d.consumerPowerFactor)
       ? d.consumerPowerFactor
       : fallback.defaults.consumerPowerFactor,
+    stripConnectorId: isStr(d.stripConnectorId)
+      ? d.stripConnectorId
+      : fallback.defaults.stripConnectorId,
   };
   const catalog: Catalog = {
     connectors,

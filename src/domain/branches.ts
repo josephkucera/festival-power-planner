@@ -262,12 +262,19 @@ export interface BranchCables {
 }
 
 /** Cable pieces for a branch; null when the plan has no scale yet. */
+/** A branch from a power strip: the consumer plugs in directly, there is no cable. */
+export function isDirectPlug(branch: Branch, nodes: readonly PlanNode[]): boolean {
+  const start = nodes.find((n) => n.id === branch.from.nodeId);
+  return start?.kind === 'distributor' && start.strip === true;
+}
+
 export function branchCables(
   catalog: Catalog,
   branch: Branch,
   nodes: readonly PlanNode[],
   scale: Scale | null,
 ): BranchCables | null {
+  if (isDirectPlug(branch, nodes)) return null;
   const polyline = branchPolyline(branch, nodes);
   if (!polyline || !scale) return null;
   const routeLength = polylineLength(polyline) * scale.metersPerPixel;

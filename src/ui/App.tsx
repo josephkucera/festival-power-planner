@@ -20,9 +20,10 @@ import {
 import {
   branchCables,
   branchPolyline,
-  createBranch,
-  resolveConnection,
   type ConnectProblem,
+  createBranch,
+  isDirectPlug,
+  resolveConnection,
 } from '../domain/branches';
 import { bomToCsv, buildBom } from '../domain/bom';
 import {
@@ -40,7 +41,7 @@ import {
   typeDraftFromConsumer,
 } from '../domain/consumerTypes';
 import type { Branch, Consumer, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
-import { createDistributor, createSource, nextNodeName } from '../domain/nodes';
+import { createDistributor, createSource, createStrip, nextNodeName } from '../domain/nodes';
 import { loadCurrentProject, saveCurrentProject } from '../state/autosave';
 import { useCatalog } from '../state/catalogStore';
 import { canRedo, canUndo, createHistory } from '../state/history';
@@ -73,7 +74,7 @@ import { PlanCanvas } from './canvas/PlanCanvas';
 import { BranchPanel } from './panel/BranchPanel';
 import { IssuesList } from './panel/IssuesList';
 import { issueMessage } from './issueText';
-import { NODE_COLORS, NODE_KIND_LABELS } from './nodeStyle';
+import { NODE_COLORS, NODE_KIND_LABELS, type NodeStyleKind } from './nodeStyle';
 import { PropertiesPanel } from './panel/PropertiesPanel';
 import { isPlaceTool, type PlaceTool, type Tool } from './tools';
 import {
@@ -88,18 +89,21 @@ import { PagePickerDialog } from './PagePickerDialog';
 import { czPlural, formatNumber, formatPieces } from './format';
 import './app.css';
 import { iconText } from './consumerIcons';
+import { applyStripSuggestion, suggestStrips, type StripSuggestion } from '../domain/strips';
+import { StripSuggestions } from './panel/StripSuggestions';
 
 const newId = () => crypto.randomUUID();
 
-const PLACE_TOOLS: { tool: PlaceTool; kind: PlanNode['kind'] }[] = [
+const PLACE_TOOLS: { tool: PlaceTool; kind: NodeStyleKind }[] = [
   { tool: 'place-source', kind: 'source' },
   { tool: 'place-distributor', kind: 'distributor' },
+  { tool: 'place-strip', kind: 'strip' },
   { tool: 'place-consumer', kind: 'consumer' },
 ];
 
 function createNode(
   catalog: Catalog,
-  kind: PlanNode['kind'],
+  kind: NodeStyleKind,
   position: Point,
   nodes: PlanNode[],
   consumerType: ConsumerType | undefined,
@@ -114,6 +118,8 @@ function createNode(
       return createSource(catalog, params(NODE_KIND_LABELS.source));
     case 'distributor':
       return createDistributor(catalog, params(NODE_KIND_LABELS.distributor), newId);
+    case 'strip':
+      return createStrip(catalog, params(NODE_KIND_LABELS.strip), newId);
     case 'consumer':
       return consumerType
         ? createConsumerFromType(catalog, consumerType, params(consumerType.name))
@@ -162,6 +168,18 @@ function branchView(
 ): BranchView | null {
   const points = branchPolyline(branch, nodes);
   if (!points) return null;
+  if (isDirectPlug(branch, nodes)) {
+    // Plugged straight into a power strip: no cable, only a hint of the connection.
+    return {
+      id: branch.id,
+      points,
+      label: '',
+      color: severity === 'error' || severity === 'warning' ? SEVERITY_COLORS[severity] : '#868e96',
+      width: 1.5,
+      joined: false,
+      plugged: true,
+    };
+  }
   const threePhase = findConnector(catalog, branch.fromConnectorId).phases === 3;
   const cables = branchCables(catalog, branch, nodes, scale);
   const parts: string[] = [];
@@ -179,6 +197,7 @@ function branchView(
     color: severity === 'error' || severity === 'warning' ? SEVERITY_COLORS[severity] : phaseColor,
     width: threePhase ? 4 : 3,
     joined: cables?.selection.ok === true && cables.selection.pieces.length > 1,
+    plugged: false,
   };
 }
 
@@ -684,6 +703,7 @@ export function App() {
           '1': 'place-source',
           '2': 'place-distributor',
           '3': 'place-consumer',
+          '4': 'place-strip',
         };
         const next = tools[key];
         if (next) {
@@ -734,6 +754,33 @@ export function App() {
     const crossings = wallCrossingIssues(obstacles.grid, state.nodes, state.branches);
     return crossings.length > 0 ? { ...base, issues: [...base.issues, ...crossings] } : base;
   }, [catalog, state.nodes, state.branches, scale, obstacles.grid]);
+  const stripSuggestions = useMemo(
+    () => suggestStrips(catalog, state.nodes, state.branches, scale),
+    [catalog, state.nodes, state.branches, scale],
+  );
+  const usedOutputIds = useMemo(
+    () => new Set(state.branches.flatMap((b) => (b.from.outputId ? [b.from.outputId] : []))),
+    [state.branches],
+  );
+  const applyStrip = (suggestion: StripSuggestion) => {
+    const change = applyStripSuggestion(catalog, state.nodes, suggestion, {
+      name: nextNodeName(NODE_KIND_LABELS.strip, state.nodes),
+      newId,
+    });
+    // The cable to the strip goes around walls like a newly drawn one.
+    const [feed, ...plugged] = change.branches;
+    const board = state.nodes.find((n) => n.id === suggestion.distributorId);
+    const route =
+      feed && board && obstacles.grid && state.routing.autoRoute
+        ? routeAroundWalls(obstacles.grid, board.position, change.strip.position)
+        : null;
+    const branches = feed && route ? [{ ...feed, route }, ...plugged] : change.branches;
+    dispatch({ type: 'stripInserted', change: { ...change, branches } });
+    selectNode(change.strip.id);
+    setInfo(
+      `${change.strip.name}: ${suggestion.branchIds.length} kabely nahrazeny jedním kabelem s lištou. Vrátit lze přes Zpět.`,
+    );
+  };
   const inventory = useMemo(
     () => buildInventory(catalog, state.nodes, state.branches, analysis, library.types),
     [catalog, state.nodes, state.branches, analysis, library.types],
@@ -1202,6 +1249,18 @@ export function App() {
             onDeriveType={deriveTypeFor}
             analysis={selectedNode ? analysis.nodes.get(selectedNode.id) : undefined}
             issues={selectedNode ? messagesFor(selectedNode.id) : []}
+            usedOutputIds={usedOutputIds}
+            suggestions={
+              <StripSuggestions
+                suggestions={stripSuggestions}
+                nameOf={(id) => state.nodes.find((n) => n.id === id)?.name ?? '?'}
+                onApply={applyStrip}
+                onShow={(s) => {
+                  const first = s.consumerIds[0];
+                  if (first) selectNode(first);
+                }}
+              />
+            }
             issuesList={
               state.nodes.length > 0 ? (
                 <IssuesList

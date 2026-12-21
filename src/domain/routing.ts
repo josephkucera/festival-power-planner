@@ -359,8 +359,10 @@ export function routeAroundWalls(grid: ObstacleGrid, from: Point, to: Point): Po
   if (segmentFree(grid, from, to, ends)) return [];
   const cells = findCellPath(grid, from, to);
   if (!cells) return null;
-  const path = simplifyPath(grid, [from, ...cells, to], ends);
-  return path.slice(1, -1).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+  // Round before simplifying, so the segments checked are exactly the ones stored.
+  const rounded = cells.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+  const path = simplifyPath(grid, [from, ...rounded, to], ends);
+  return path.slice(1, -1);
 }
 
 /** Whether a cable polyline passes through a wall (outside the cropped area does not count). */

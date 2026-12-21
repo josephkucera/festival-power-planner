@@ -5,6 +5,7 @@ import { syncConsumersWithType } from '../domain/consumerTypes';
 import type { Branch, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 import { withHistory } from './history';
 import { DEFAULT_ROUTING, type RoutingSettings } from '../domain/routing';
+import type { StripChange } from '../domain/strips';
 
 export interface FloorPlan {
   /** Image data URL (PDF pages are rasterized to PNG). */
@@ -62,6 +63,8 @@ export type PlanAction =
   | { type: 'branchAdded'; branch: Branch }
   | { type: 'branchUpdated'; branch: Branch }
   | { type: 'branchRemoved'; id: Id }
+  /** A power strip replaces several cables (one undo step). */
+  | { type: 'stripInserted'; change: StripChange }
   /** New routes for several branches at once (one undo step). */
   | { type: 'branchRoutesSet'; routes: { id: Id; route: Point[] }[] }
   | { type: 'routingChanged'; patch: Partial<Omit<RoutingSettings, 'walls' | 'passages'>> }
@@ -129,6 +132,14 @@ function reduce(state: PlanState, action: PlanAction): PlanState {
       };
     case 'branchRemoved':
       return { ...state, branches: state.branches.filter((b) => b.id !== action.id) };
+    case 'stripInserted': {
+      const removed = new Set(action.change.removedBranchIds);
+      return {
+        ...state,
+        nodes: [...state.nodes, action.change.strip],
+        branches: [...state.branches.filter((b) => !removed.has(b.id)), ...action.change.branches],
+      };
+    }
     case 'nodeRemoved':
       return { ...state, nodes: state.nodes.filter((n) => n.id !== action.id) };
     case 'branchRoutesSet': {

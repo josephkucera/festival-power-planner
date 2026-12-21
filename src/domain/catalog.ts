@@ -57,6 +57,10 @@ export interface PlanningSettings {
   voltageDropWarnPercent: number;
   /** Conductor conductivity in m/(Ω·mm²), 56 for copper. */
   conductivity: number;
+  /** Sockets of a newly placed power strip. */
+  stripSocketCount: number;
+  /** Consumers within this distance (m) of each other are suggested to share a power strip. */
+  stripRadius: number;
 }
 
 /** Defaults for newly placed elements (references into the catalog, not parameters). */
@@ -68,6 +72,8 @@ export interface ElementDefaults {
   /** W */
   consumerPower: number;
   consumerPowerFactor: number;
+  /** Power strip connector: its plug and its sockets. */
+  stripConnectorId: Id;
 }
 
 export interface Catalog {

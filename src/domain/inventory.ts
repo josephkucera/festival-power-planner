@@ -64,7 +64,15 @@ export interface ConsumerTypeSummary {
   power: number;
 }
 
+/** Power strips of one kind (connector and socket count) to take along. */
+export interface StripGroup {
+  connectorId: Id;
+  sockets: number;
+  count: number;
+}
+
 export interface Inventory {
+  strips: StripGroup[];
   sources: SourceRow[];
   distributors: DistributorRow[];
   consumers: ConsumerRow[];
@@ -159,7 +167,18 @@ export function buildInventory(
       }
     }
   }
+  const strips: StripGroup[] = [];
+  for (const d of distributors) {
+    if (!d.node.strip) continue;
+    const sockets = d.node.outputs.length;
+    const group = strips.find(
+      (g) => g.connectorId === d.node.inputConnectorId && g.sockets === sockets,
+    );
+    if (group) group.count += 1;
+    else strips.push({ connectorId: d.node.inputConnectorId, sockets, count: 1 });
+  }
   return {
+    strips: strips.sort((a, b) => a.sockets - b.sockets),
     sources: sources.sort((a, b) => byName(a.node, b.node)),
     distributors: distributors.sort((a, b) => byName(a.node, b.node)),
     consumers: consumers.sort((a, b) => byName(a.node, b.node)),
@@ -215,9 +234,20 @@ export function sourcesToCsv(catalog: Catalog, rows: readonly SourceRow[]): stri
 
 export function distributorsToCsv(catalog: Catalog, rows: readonly DistributorRow[]): string {
   return toCsv([
-    ['Rozvaděč', 'Vstup', 'Výstupy', 'Obsazeno', 'L1 (A)', 'L2 (A)', 'L3 (A)', 'Napájeno z'],
+    [
+      'Rozvaděč',
+      'Druh',
+      'Vstup',
+      'Výstupy',
+      'Obsazeno',
+      'L1 (A)',
+      'L2 (A)',
+      'L3 (A)',
+      'Napájeno z',
+    ],
     ...rows.map((r) => [
       r.node.name,
+      r.node.strip ? 'lišta' : 'rozvaděč',
       findConnector(catalog, r.node.inputConnectorId).name,
       socketsLabel(catalog, r),
       `${r.usedOutputs}/${r.node.outputs.length}`,

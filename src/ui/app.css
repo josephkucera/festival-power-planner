@@ -311,6 +311,7 @@ button.link {
 
 .plan-canvas.tool-place-source,
 .plan-canvas.tool-place-distributor,
+.plan-canvas.tool-place-strip,
 .plan-canvas.tool-place-consumer {
   cursor: copy;
 }
@@ -1000,4 +1001,20 @@ kbd {
 
 table.bom + table.bom {
   margin-top: 18px;
+}
+
+/* Keep the toolbar on one line on common laptop widths. */
+@media (max-width: 1500px) {
+  .toolbar {
+    gap: 6px;
+  }
+
+  .toolbar button {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+
+  .toolbar h1 {
+    margin-right: 4px;
+  }
 }

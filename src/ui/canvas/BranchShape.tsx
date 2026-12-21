@@ -14,6 +14,8 @@ export interface BranchView {
   width: number;
   /** Made of several joined pieces: drawn dashed. */
   joined: boolean;
+  /** Consumer plugged straight into a power strip (no cable): drawn dotted. */
+  plugged: boolean;
 }
 
 const SELECTION_COLOR = '#f59f00';
@@ -73,7 +75,7 @@ export function BranchShape({
         stroke={view.color}
         strokeWidth={view.width * px}
         hitStrokeWidth={14 * px}
-        dash={view.joined ? [12 * px, 6 * px] : []}
+        dash={view.plugged ? [2 * px, 4 * px] : view.joined ? [12 * px, 6 * px] : []}
         lineCap="round"
         lineJoin="round"
         onClick={(e) => {

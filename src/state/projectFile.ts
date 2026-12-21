@@ -123,6 +123,7 @@ function isNode(v: unknown): v is PlanNode {
       );
     case 'distributor':
       return (
+        (v.strip === undefined || typeof v.strip === 'boolean') &&
         isStr(v.inputConnectorId) &&
         Array.isArray(v.outputs) &&
         v.outputs.every(

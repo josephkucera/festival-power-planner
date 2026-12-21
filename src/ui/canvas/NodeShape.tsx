@@ -1,7 +1,7 @@
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { Circle, Group, Image, Rect, Text } from 'react-konva';
 import type { PlanNode, Point } from '../../domain/model';
-import { NODE_COLORS, NODE_LETTERS } from '../nodeStyle';
+import { NODE_COLORS, NODE_LETTERS, styleKindOf } from '../nodeStyle';
 import { iconImageUrl } from '../consumerIcons';
 import { useImage } from './useImage';
 
@@ -38,7 +38,8 @@ export function NodeShape({
   const s = SIZE * px;
   const iconUrl = node.kind === 'consumer' ? iconImageUrl(node.icon) : null;
   const iconImage = useImage(iconUrl ?? undefined);
-  const color = NODE_COLORS[node.kind];
+  const kind = styleKindOf(node);
+  const color = NODE_COLORS[kind];
   const setCursor = (e: KonvaEventObject<MouseEvent>, cursor: string) => {
     const container = e.target.getStage()?.container();
     if (container) container.style.cursor = cursor;
@@ -82,6 +83,22 @@ export function NodeShape({
           fill="white"
           {...(selected ? selection : { stroke: color, strokeWidth: 3 * px })}
         />
+      ) : kind === 'strip' ? (
+        // A power strip: a long, low bar with socket dots.
+        <>
+          <Rect
+            x={-s * 0.75}
+            y={-s * 0.3}
+            width={s * 1.5}
+            height={s * 0.6}
+            cornerRadius={3 * px}
+            fill={color}
+            {...outline}
+          />
+          {[-0.45, -0.15, 0.15, 0.45].map((f) => (
+            <Circle key={f} x={s * f} y={0} radius={s * 0.09} fill="white" listening={false} />
+          ))}
+        </>
       ) : (
         <Rect
           x={(-s * (node.kind === 'distributor' ? 1.3 : 1)) / 2}
@@ -104,7 +121,13 @@ export function NodeShape({
         />
       )}
       <Text
-        text={iconUrl ? '' : node.kind === 'consumer' ? node.icon : NODE_LETTERS[node.kind]}
+        text={
+          iconUrl || kind === 'strip'
+            ? ''
+            : node.kind === 'consumer'
+              ? node.icon
+              : NODE_LETTERS[kind]
+        }
         x={-s / 2}
         y={-s / 2}
         width={s}

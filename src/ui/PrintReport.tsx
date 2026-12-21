@@ -6,7 +6,7 @@ import { BomTable } from './BomTable';
 import { formatNumber } from './format';
 import { issueMessage } from './issueText';
 import type { Inventory } from '../domain/inventory';
-import { ConsumersTable, DistributorsTable, SourcesTable } from './InventoryTables';
+import { ConsumersTable, DistributorsTable, SourcesTable, StripsSummary } from './InventoryTables';
 
 interface Props {
   catalog: Catalog;
@@ -81,11 +81,12 @@ export function PrintReport({
 
       <h2>Seznam kabelů</h2>
       <BomTable catalog={catalog} bom={bom} />
+      <StripsSummary catalog={catalog} inventory={inventory} />
 
       <h2>Přípojky</h2>
       <SourcesTable catalog={catalog} inventory={inventory} />
 
-      <h2>Rozvaděče</h2>
+      <h2>Rozvaděče a lišty</h2>
       <DistributorsTable catalog={catalog} inventory={inventory} />
 
       <h2>Spotřebiče</h2>

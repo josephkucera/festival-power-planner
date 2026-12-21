@@ -42,11 +42,16 @@ export interface DistributorOutput {
   phase: PhaseAssignment;
 }
 
-/** Distribution board (rozvaděč). */
+/**
+ * Distribution board (rozvaděč). A power strip (zásuvková lišta) is a board without breakers
+ * whose consumers plug in directly, without cables.
+ */
 export interface Distributor {
   kind: 'distributor';
   id: Id;
   name: string;
+  /** Power strip instead of a board. */
+  strip?: boolean;
   /** Input plug; references the catalog. */
   inputConnectorId: Id;
   outputs: DistributorOutput[];

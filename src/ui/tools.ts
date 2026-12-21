@@ -1,4 +1,4 @@
-export type PlaceTool = 'place-source' | 'place-distributor' | 'place-consumer';
+export type PlaceTool = 'place-source' | 'place-distributor' | 'place-strip' | 'place-consumer';
 export type Tool = 'pan' | 'calibrate' | 'crop' | 'walls' | 'branch' | PlaceTool;
 
 /** What the walls tool does on the plan: draw a wall line or drag a passage. */

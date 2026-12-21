@@ -9,5 +9,6 @@
   ],
   "consumerPlugConnectorId": "schuko-230-16",
   "consumerPower": 2000,
-  "consumerPowerFactor": 1
+  "consumerPowerFactor": 1,
+  "stripConnectorId": "schuko-230-16"
 }

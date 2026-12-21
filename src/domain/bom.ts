@@ -1,4 +1,4 @@
-import { branchCables } from './branches';
+import { branchCables, isDirectPlug } from './branches';
 import type { Catalog } from './catalog';
 import { findCableType, findConnector } from './catalog';
 import { csvNumber, toCsv } from './csv';
@@ -50,6 +50,7 @@ export function buildBom(
   let pieceCount = 0;
 
   for (const branch of branches) {
+    if (isDirectPlug(branch, nodes)) continue;
     const cables = branchCables(catalog, branch, nodes, scale);
     // Manual pieces work even without a scale.
     const pieces =

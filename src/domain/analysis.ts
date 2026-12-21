@@ -1,4 +1,4 @@
-import { branchCables, branchPolyline, supplyProblem } from './branches';
+import { branchCables, branchPolyline, isDirectPlug, supplyProblem } from './branches';
 import { crossesWall, type ObstacleGrid } from './routing';
 import type { Catalog } from './catalog';
 import { findCableType, findConnector } from './catalog';
@@ -252,16 +252,18 @@ export function analyzeNetwork(
         : ((start.kind === 'distributor'
             ? start.outputs.find((o) => o.id === branch.from.outputId)?.breakerCurrent
             : undefined) ?? Infinity);
+    // Consumers on a power strip plug in directly: no cable to limit or to lose voltage on.
+    const direct = isDirectPlug(branch, nodes);
     const candidates: [LimitedBy, number][] = [
       ['breaker', breaker],
-      ['cable', cable.ampacity],
+      ['cable', direct ? Infinity : cable.ampacity],
       ['connector', Math.min(from.ratedCurrent, to.ratedCurrent)],
     ];
     const [limitedBy, limit] = candidates.reduce((a, b) => (b[1] < a[1] ? b : a));
     const utilization = limit > 0 ? current / limit : Infinity;
 
     const cables = branchCables(catalog, branch, nodes, scale);
-    let voltageDrop: number | null = null;
+    let voltageDrop: number | null = direct && scale ? 0 : null;
     if (cables) {
       const length = cables.selection.ok ? cables.selection.total : cables.required;
       voltageDrop = voltageDropPercent({
@@ -295,7 +297,7 @@ export function analyzeNetwork(
         values: { current, limit, utilization: utilization * 100 },
       });
     }
-    if (Number.isFinite(breaker) && breaker > cable.ampacity) {
+    if (!direct && Number.isFinite(breaker) && breaker > cable.ampacity) {
       issues.push({
         severity: 'error',
         code: 'breaker-above-cable',

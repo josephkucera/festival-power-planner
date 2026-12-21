@@ -47,7 +47,8 @@ export function DistributorsTable({
   catalog: Catalog;
   inventory: Inventory;
 }) {
-  if (inventory.distributors.length === 0) return <p className="muted">Zatím žádné rozvaděče.</p>;
+  if (inventory.distributors.length === 0)
+    return <p className="muted">Zatím žádné rozvaděče ani lišty.</p>;
   return (
     <table className="bom">
       <thead>
@@ -63,7 +64,10 @@ export function DistributorsTable({
       <tbody>
         {inventory.distributors.map((r) => (
           <tr key={r.node.id}>
-            <td>{r.node.name}</td>
+            <td>
+              {r.node.name}
+              {r.node.strip && <span className="muted"> (lišta)</span>}
+            </td>
             <td>{findConnector(catalog, r.node.inputConnectorId).name}</td>
             <td>{socketsLabel(catalog, r)}</td>
             <td className="num">
@@ -138,5 +142,20 @@ export function ConsumersTable({ catalog, inventory }: { catalog: Catalog; inven
         </tbody>
       </table>
     </>
+  );
+}
+
+/** Power strips to take along (shown with the cable list). */
+export function StripsSummary({ catalog, inventory }: { catalog: Catalog; inventory: Inventory }) {
+  if (inventory.strips.length === 0) return null;
+  return (
+    <p>
+      Zásuvkové lišty:{' '}
+      {inventory.strips
+        .map(
+          (g) => `${g.count}× ${findConnector(catalog, g.connectorId).name}, ${g.sockets} zásuvek`,
+        )
+        .join('; ')}
+    </p>
   );
 }

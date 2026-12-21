@@ -120,6 +120,28 @@ export function createDistributor(
   };
 }
 
+/**
+ * Power strip: the strip connector as input and sockets, no breakers (an output's limit is the
+ * socket rating; protection is the breaker of the board output feeding the strip).
+ */
+export function createStrip(catalog: Catalog, params: NewNodeParams, newId: () => Id): Distributor {
+  const connector = findConnector(catalog, catalog.defaults.stripConnectorId);
+  const outputs: DistributorOutput[] = [];
+  for (let i = 0; i < catalog.settings.stripSocketCount; i++) {
+    outputs.push({
+      id: newId(),
+      socketConnectorId: connector.id,
+      breakerCurrent: connector.ratedCurrent,
+      phase: connector.phases === 3 ? 'L123' : 'L1',
+    });
+  }
+  return { kind: 'distributor', ...params, strip: true, inputConnectorId: connector.id, outputs };
+}
+
+export function isStrip(node: PlanNode | undefined): boolean {
+  return node?.kind === 'distributor' && node.strip === true;
+}
+
 /** Current drawn by a consumer at its plug voltage, in A (per phase for 3-phase). */
 export function consumerCurrent(catalog: Catalog, consumer: Consumer): number {
   const plug = findConnector(catalog, consumer.plugConnectorId);

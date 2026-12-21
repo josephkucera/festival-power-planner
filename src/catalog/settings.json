@@ -6,5 +6,7 @@
   "phaseImbalanceWarnRatio": 0.3,
   "phaseImbalanceMinCurrent": 5,
   "voltageDropWarnPercent": 5,
-  "conductivity": 56
+  "conductivity": 56,
+  "stripSocketCount": 5,
+  "stripRadius": 3
 }

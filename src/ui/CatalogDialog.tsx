@@ -67,6 +67,13 @@ const SETTING_FIELDS: {
   },
   { key: 'voltageDropWarnPercent', label: 'Varovat při úbytku napětí od', unit: '%' },
   { key: 'conductivity', label: 'Vodivost vodiče (měď 56)', unit: 'm/(Ω·mm²)' },
+  { key: 'stripSocketCount', label: 'Zásuvek na nové liště', unit: 'ks' },
+  {
+    key: 'stripRadius',
+    label: 'Navrhnout lištu pro spotřebiče do vzdálenosti',
+    unit: 'm',
+    hint: 'Kabely ze stejného rozvaděče ke spotřebičům blízko sebe lze nahradit jedním kabelem s lištou.',
+  },
 ];
 
 function problemText(p: CatalogProblem): string {
@@ -648,6 +655,7 @@ export function CatalogDialog({ catalog, usage, onReset, onSave, onCancel }: Pro
                     ['sourceConnectorId', 'Konektor přípojky'],
                     ['distributorInputConnectorId', 'Vstup rozvaděče'],
                     ['consumerPlugConnectorId', 'Zástrčka nového typu spotřebiče'],
+                    ['stripConnectorId', 'Zásuvková lišta (zástrčka i zásuvky)'],
                   ] as const
                 ).map(([key, label]) => (
                   <label key={key} className="catalog-setting">

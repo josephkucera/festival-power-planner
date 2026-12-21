@@ -3,14 +3,14 @@ import type { Bom } from '../domain/bom';
 import type { Catalog } from '../domain/catalog';
 import type { Inventory } from '../domain/inventory';
 import { BomTable } from './BomTable';
-import { ConsumersTable, DistributorsTable, SourcesTable } from './InventoryTables';
+import { ConsumersTable, DistributorsTable, SourcesTable, StripsSummary } from './InventoryTables';
 
 export type ListKind = 'cables' | 'sources' | 'distributors' | 'consumers';
 
 const TABS: { id: ListKind; label: string }[] = [
   { id: 'cables', label: 'Kabely' },
   { id: 'sources', label: 'Přípojky' },
-  { id: 'distributors', label: 'Rozvaděče' },
+  { id: 'distributors', label: 'Rozvaděče a lišty' },
   { id: 'consumers', label: 'Spotřebiče' },
 ];
 
@@ -55,6 +55,7 @@ export function BomDialog({ catalog, bom, inventory, unresolved, onCsv, onPrint,
           {tab === 'cables' && (
             <>
               <BomTable catalog={catalog} bom={bom} />
+              <StripsSummary catalog={catalog} inventory={inventory} />
               {unresolved.length > 0 && (
                 <p className="warning small">
                   Bez určených kabelů (chybí měřítko nebo je trasa příliš dlouhá):{' '}

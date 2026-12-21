@@ -11,7 +11,7 @@ export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: 'Esc', action: 'Zrušit kreslení, ukončit nástroj' },
   { keys: 'Enter', action: 'Potvrdit výřez (v režimu Výřez)' },
   { keys: 'H', action: 'Posun' },
-  { keys: '1 / 2 / 3', action: 'Umístit přípojku / rozvaděč / spotřebič' },
+  { keys: '1 / 2 / 3 / 4', action: 'Umístit přípojku / rozvaděč / spotřebič / lištu' },
   { keys: 'K', action: 'Kreslit kabel' },
   { keys: 'Z', action: 'Zdi a průchody pro vedení kabelů' },
   { keys: 'F', action: 'Přizpůsobit zobrazení' },
