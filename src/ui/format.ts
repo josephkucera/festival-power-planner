@@ -24,6 +24,11 @@ export function formatNumber(value: number, digits = 2): string {
   return numberFormat(digits).format(value);
 }
 
+/** Furniture size like "2 × 0,5 m". */
+export function formatSize(width: number, depth: number): string {
+  return `${formatNumber(width, 2)} × ${formatNumber(depth, 2)} m`;
+}
+
 /** Parse cable pieces typed as "10+5", "10 + 5" or "25; 10" into lengths in m. */
 export function parsePieces(input: string): number[] | null {
   const parts = input

@@ -7,7 +7,7 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
-import type { Rect } from '../domain/geometry';
+import { boundingRect, type Rect } from '../domain/geometry';
 import { defaultCatalog } from '../catalog';
 import { duplicateName, duplicateNode } from '../domain/nodes';
 import {
@@ -66,6 +66,23 @@ import type { WallMode } from './tools';
 import { MARKER_SCALE, useViewSettings, type MarkerSize } from './viewSettings';
 import { assignCableLanes } from '../domain/cableLanes';
 import { PrintReport } from './PrintReport';
+import { PrintDialog } from './PrintDialog';
+import { buildPrintPlan, releasePrintPlan, type PrintPlan } from './printExport';
+import { PAPER_SIZES, planPrintLayout, type PlanPrintLayout } from '../domain/printLayout';
+import {
+  besidePosition,
+  createFurniture,
+  FURNITURE_CATEGORY_LABELS,
+  furnitureToCsv,
+  normalizeRotation,
+  snapFurniture,
+  summarizeFurniture,
+  type FurnitureItem,
+  type FurnitureType,
+} from '../domain/furniture';
+import { FurnitureLibrary, FurniturePanel } from './panel/FurniturePanels';
+import { FURNITURE_STYLE } from './furnitureStyle';
+import type { PrintOptions } from './viewSettings';
 import { initialPlanState, planHistoryReducer, type PlanAction } from '../state/planState';
 import { CalibrationDialog } from './CalibrationDialog';
 import { DEFAULT_CONSUMER_ICON } from './consumerIcons';
@@ -73,13 +90,13 @@ import { ConsumerTypeDialog } from './ConsumerTypeDialog';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { ConsumerLibrary } from './panel/ConsumerLibrary';
 import type { BranchView } from './canvas/BranchShape';
-import { PlanCanvas } from './canvas/PlanCanvas';
+import { PlanCanvas, type PlanExporter } from './canvas/PlanCanvas';
 import { BranchPanel } from './panel/BranchPanel';
 import { IssuesList } from './panel/IssuesList';
 import { issueMessage } from './issueText';
 import { NODE_COLORS, NODE_KIND_LABELS, type NodeStyleKind } from './nodeStyle';
 import { PropertiesPanel } from './panel/PropertiesPanel';
-import { isPlaceTool, type PlaceTool, type Tool } from './tools';
+import { isPlaceTool, type EditMode, type PlaceTool, type Tool } from './tools';
 import {
   assertSupported,
   isPdf,
@@ -169,6 +186,28 @@ const CABLE_PALETTE = [
 ];
 /** Cables closer than this (m) along a stretch are drawn side by side. */
 const LANE_TOLERANCE_M = 0.3;
+/** Furniture snaps to the edges of neighbours closer than this (m). */
+const FURNITURE_SNAP_M = 0.15;
+
+/** Short toolbar label of a furniture type, e.g. "Stůl 2×0,5". */
+function furnitureShortLabel(t: FurnitureType): string {
+  return `${FURNITURE_CATEGORY_LABELS[t.category]} ${formatNumber(t.width, 2)}×${formatNumber(t.depth, 2)}`;
+}
+
+function printTitle(
+  options: PrintOptions,
+  state: { floorPlan: { fileName: string; page?: { number: number } } | null },
+) {
+  const { power, furniture } = options.layers;
+  const what =
+    power && furniture
+      ? 'Plán elektřiny a mobiliáře'
+      : furniture
+        ? 'Plán mobiliáře'
+        : 'Plán elektrického zapojení';
+  const plan = state.floorPlan;
+  return `${what} – ${plan?.fileName ?? 'půdorys'}${plan?.page ? `, strana ${plan.page.number}` : ''}`;
+}
 
 const SEVERITY_COLORS = { error: '#e03131', warning: '#f08c00' } as const;
 const BRANCH_COLOR_CODES = new Set<Issue['code']>([
@@ -298,13 +337,23 @@ export function App() {
   const [pagePicker, setPagePicker] = useState<PdfSource | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
-  const exportRef = useRef<(() => string | null) | null>(null);
+  const exportRef = useRef<PlanExporter | null>(null);
   const [projectMenu, setProjectMenu] = useState<Point | null>(null);
   const [bomOpen, setBomOpen] = useState(false);
-  const [printRequest, setPrintRequest] = useState(0);
-  /** While a print snapshot is taken: cables in distinct colours. */
-  const [exporting, setExporting] = useState(false);
-  const [printJob, setPrintJob] = useState<{ id: number; image: string | null } | null>(null);
+  const [printDialogOpen, setPrintDialogOpen] = useState(false);
+  /** While the plan is rendered for printing: fixed symbol size, distinct cable colours. */
+  const [exportJob, setExportJob] = useState<{
+    options: PrintOptions;
+    region: Rect;
+    layout: PlanPrintLayout;
+  } | null>(null);
+  const [printJob, setPrintJob] = useState<{ plan: PrintPlan | null; report: boolean } | null>(
+    null,
+  );
+  /** Editing electricity or furniture; the other layer is only shown. */
+  const [mode, setMode] = useState<EditMode>('power');
+  const [selectedFurnitureId, setSelectedFurnitureId] = useState<Id | null>(null);
+  const [placingFurnitureId, setPlacingFurnitureId] = useState<Id | null>(null);
   /** Neutral information banner (e.g. restored project). */
   const [info, setInfo] = useState<string | null>(null);
   const [restoreDone, setRestoreDone] = useState(false);
@@ -354,7 +403,7 @@ export function App() {
     consumer?: Consumer;
   } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
-    kind: 'node' | 'branch';
+    kind: 'node' | 'branch' | 'furniture';
     id: Id;
     at: Point;
   } | null>(null);
@@ -368,10 +417,17 @@ export function App() {
   const selectNode = useCallback((id: Id | null) => {
     setSelectedNodeId(id);
     setSelectedBranchId(null);
+    setSelectedFurnitureId(null);
   }, []);
   const selectBranch = useCallback((id: Id | null) => {
     setSelectedBranchId(id);
     setSelectedNodeId(null);
+    setSelectedFurnitureId(null);
+  }, []);
+  const selectFurniture = useCallback((id: Id | null) => {
+    setSelectedFurnitureId(id);
+    setSelectedNodeId(null);
+    setSelectedBranchId(null);
   }, []);
   const deleteBranch = useCallback(
     (id: Id) => {
@@ -470,6 +526,60 @@ export function App() {
     setToolState(next);
   };
 
+  // Furniture: placed at its real size, so it needs a scale.
+  const metersPerPixel = state.scale?.metersPerPixel ?? null;
+  const selectedFurniture = state.furniture.find((f) => f.id === selectedFurnitureId) ?? null;
+  const placingFurniture: FurnitureType | undefined =
+    catalog.furnitureTypes.find((t) => t.id === placingFurnitureId) ?? catalog.furnitureTypes[0];
+  const furnitureSummary = useMemo(() => summarizeFurniture(state.furniture), [state.furniture]);
+  const updateFurniture = (item: FurnitureItem) => dispatch({ type: 'furnitureUpdated', item });
+  const moveFurniture = (id: Id, position: Point) => {
+    const item = state.furniture.find((f) => f.id === id);
+    if (!item || !metersPerPixel) return;
+    const moved = { ...item, position };
+    updateFurniture({
+      ...moved,
+      position: snapFurniture(
+        moved,
+        state.furniture,
+        metersPerPixel,
+        FURNITURE_SNAP_M / metersPerPixel,
+      ),
+    });
+  };
+  const rotateFurniture = (id: Id, by: number) => {
+    const item = state.furniture.find((f) => f.id === id);
+    if (item) updateFurniture({ ...item, rotation: normalizeRotation(item.rotation + by) });
+  };
+  /** Copy right next to the original along its width: quick rows of tables. */
+  const duplicateFurniture = (id: Id) => {
+    const item = state.furniture.find((f) => f.id === id);
+    if (!item || !metersPerPixel) return;
+    const copy = { ...item, id: newId(), position: besidePosition(item, metersPerPixel) };
+    dispatch({ type: 'furnitureAdded', item: copy });
+    selectFurniture(copy.id);
+  };
+  const deleteFurniture = (id: Id) => {
+    dispatch({ type: 'furnitureRemoved', id });
+    setSelectedFurnitureId(null);
+  };
+  const placeFurniture = (type: FurnitureType) => {
+    setPlacingFurnitureId(type.id);
+    if (!state.scale) {
+      setNotice('Mobiliář se kreslí ve skutečné velikosti – nejdřív nastavte měřítko.');
+      return;
+    }
+    if (state.floorPlan) setTool('place-furniture');
+  };
+  const switchMode = (next: EditMode) => {
+    if (next === mode) return;
+    setMode(next);
+    setTool('pan');
+    selectNode(null);
+    // The layer being edited must be visible.
+    setViewSettings((v) => ({ ...v, layers: { ...v.layers, [next]: true } }));
+  };
+
   /** Names the connectors involved when a connection is refused for its connector types. */
   const connectorDetail = (problem: ConnectProblem, endId: Id): string => {
     const name = (id: Id | null) => catalog.connectors.find((c) => c.id === id)?.name ?? '?';
@@ -530,6 +640,13 @@ export function App() {
       else selectNode(null);
       return;
     }
+    if (tool === 'place-furniture') {
+      if (!placingFurniture || !state.scale) return;
+      const item = createFurniture(placingFurniture, { id: newId(), position });
+      dispatch({ type: 'furnitureAdded', item });
+      selectFurniture(item.id);
+      return;
+    }
     const kind = PLACE_TOOLS.find((p) => p.tool === tool)?.kind;
     if (!kind) return;
     const node = createNode(catalog, kind, position, state.nodes, placingType);
@@ -538,7 +655,14 @@ export function App() {
     selectNode(node.id);
   };
 
-  const contextMenuItems = (kind: 'node' | 'branch', nodeId: Id): MenuItem[] => {
+  const contextMenuItems = (kind: 'node' | 'branch' | 'furniture', nodeId: Id): MenuItem[] => {
+    if (kind === 'furniture') {
+      return [
+        { label: 'Otočit o 90° (R)', onSelect: () => rotateFurniture(nodeId, 90) },
+        { label: `Kopie vedle (${MOD_KEY} + D)`, onSelect: () => duplicateFurniture(nodeId) },
+        { label: 'Smazat', danger: true, onSelect: () => deleteFurniture(nodeId) },
+      ];
+    }
     if (kind === 'branch') {
       return [{ label: 'Smazat kabel', danger: true, onSelect: () => deleteBranch(nodeId) }];
     }
@@ -560,11 +684,15 @@ export function App() {
     return items;
   };
 
-  const hasWork = state.nodes.length > 0 || state.scale !== null || state.cropRegions.length > 0;
+  const hasWork =
+    state.nodes.length > 0 ||
+    state.furniture.length > 0 ||
+    state.scale !== null ||
+    state.cropRegions.length > 0;
   const confirmReplace = () =>
     !hasWork ||
     window.confirm(
-      'Nový půdorys založí nový projekt. Rozmístěné prvky, měřítko a výřez se zahodí. Pokračovat?',
+      'Nový půdorys založí nový projekt. Rozmístěné prvky, mobiliář, měřítko a výřez se zahodí. Pokračovat?',
     );
 
   const run = async (task: () => Promise<void>) => {
@@ -653,23 +781,81 @@ export function App() {
     return () => clearTimeout(timer);
   }, [state, library.types, catalog, restoreDone]);
 
-  // Printing: deselect, take a plan snapshot on the next frame, then open the print dialog.
+  // Printing: the plan is re-rendered with print-sized symbols on the next frame, the floor
+  // plan underneath at full resolution, then split into sheets if asked.
   useEffect(() => {
-    if (printRequest === 0) return;
+    if (!exportJob) return;
+    let cancelled = false;
     const frame = requestAnimationFrame(() => {
-      setPrintJob({ id: printRequest, image: exportRef.current?.() ?? null });
-      setExporting(false);
+      const { options, region, layout } = exportJob;
+      void (async () => {
+        try {
+          const canvas = await exportRef.current?.(region, {
+            width: layout.imageWidth,
+            height: layout.imageHeight,
+          });
+          if (cancelled) return;
+          if (!canvas) throw new Error('Plan export returned nothing');
+          const split = options.tiles && options.paper !== 'A4';
+          const plan = await buildPrintPlan(
+            canvas,
+            layout,
+            options.paper,
+            split,
+            printTitle(options, state),
+          );
+          setPrintJob({ plan, report: options.report });
+        } catch (err) {
+          console.error(err);
+          setError('Plán se nepodařilo připravit k tisku. Zkuste menší formát.');
+        } finally {
+          setExportJob(null);
+        }
+      })();
     });
-    return () => cancelAnimationFrame(frame);
-  }, [printRequest]);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+    // Runs once per job; the state at the time the job was created is the one printed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportJob]);
+  // Print once the images are decoded; release them when a new job replaces this one.
   useEffect(() => {
-    if (printJob) window.print();
+    if (!printJob) return;
+    let cancelled = false;
+    const images = [...document.querySelectorAll<HTMLImageElement>('.print-report img')];
+    void Promise.all(images.map((img) => img.decode().catch(() => undefined))).then(() => {
+      if (!cancelled) window.print();
+    });
+    return () => {
+      cancelled = true;
+      releasePrintPlan(printJob.plan);
+    };
   }, [printJob]);
 
+  const printRegion: Rect | null = state.floorPlan
+    ? (boundingRect(state.cropRegions) ?? {
+        x: 0,
+        y: 0,
+        width: state.floorPlan.width,
+        height: state.floorPlan.height,
+      })
+    : null;
   const requestPrint = () => {
     selectNode(null);
-    setExporting(true);
-    setPrintRequest((n) => n + 1);
+    setBranchDraft(null);
+    setPrintDialogOpen(true);
+  };
+  const startPrint = () => {
+    const options = viewSettings.print;
+    setPrintDialogOpen(false);
+    if (!printRegion || (!options.layers.power && !options.layers.furniture)) {
+      setPrintJob({ plan: null, report: options.report });
+      return;
+    }
+    const layout = planPrintLayout(printRegion, PAPER_SIZES[options.paper]);
+    setExportJob({ options, region: printRegion, layout });
   };
 
   const saveProjectFile = () => {
@@ -738,6 +924,13 @@ export function App() {
       if (mod && key === 'd') {
         e.preventDefault();
         if (selectedNodeId) duplicate(selectedNodeId);
+        else if (selectedFurnitureId) duplicateFurniture(selectedFurnitureId);
+        return;
+      }
+      if (mod && key === 'p') {
+        // Through the print dialog, so the plan page is prepared.
+        e.preventDefault();
+        if (state.floorPlan) requestPrint();
         return;
       }
       if (e.key === '?') {
@@ -745,15 +938,33 @@ export function App() {
         return;
       }
       if (!mod && !e.altKey && state.floorPlan && !branchDraft) {
-        const tools: Record<string, Tool> = {
-          h: 'pan',
-          k: 'branch',
-          z: 'walls',
-          '1': 'place-source',
-          '2': 'place-distributor',
-          '3': 'place-consumer',
-          '4': 'place-strip',
-        };
+        if (key === 'm') {
+          switchMode(mode === 'power' ? 'furniture' : 'power');
+          return;
+        }
+        if (mode === 'furniture') {
+          if (key === 'r' && selectedFurnitureId) {
+            rotateFurniture(selectedFurnitureId, e.shiftKey ? -90 : 90);
+            return;
+          }
+          const type = /^[1-9]$/.test(key) ? catalog.furnitureTypes[Number(key) - 1] : undefined;
+          if (type) {
+            placeFurniture(type);
+            return;
+          }
+        }
+        const tools: Record<string, Tool> =
+          mode === 'power'
+            ? {
+                h: 'pan',
+                k: 'branch',
+                z: 'walls',
+                '1': 'place-source',
+                '2': 'place-distributor',
+                '3': 'place-consumer',
+                '4': 'place-strip',
+              }
+            : { h: 'pan', z: 'walls' };
         const next = tools[key];
         if (next) {
           setTool(next);
@@ -780,6 +991,9 @@ export function App() {
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBranchId) {
         e.preventDefault();
         deleteBranch(selectedBranchId);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedFurnitureId) {
+        e.preventDefault();
+        deleteFurniture(selectedFurnitureId);
       } else if (e.key === 'Escape' && (isPlaceTool(tool) || tool === 'branch')) {
         setToolState('pan');
       } else if (e.key === 'Enter' && tool === 'crop' && state.cropRegions.length > 0) {
@@ -941,7 +1155,7 @@ export function App() {
     scale ? LANE_TOLERANCE_M / scale.metersPerPixel : 4,
     CABLE_PALETTE.length,
   );
-  const distinctColors = viewSettings.cableColors || exporting;
+  const distinctColors = viewSettings.cableColors || exportJob !== null;
   const branchViews = baseBranchViews.map((v): BranchView => {
     const lane = lanes.get(v.id);
     if (!lane) return v;
@@ -1010,6 +1224,26 @@ export function App() {
             ↷
           </button>
         </div>
+        <div className="toolbar-group mode-switch" role="radiogroup" aria-label="Režim (M)">
+          {(
+            [
+              ['power', 'Elektřina'],
+              ['furniture', 'Mobiliář'],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              role="radio"
+              aria-checked={mode === m}
+              className={mode === m ? 'active' : ''}
+              onClick={() => switchMode(m)}
+              disabled={!floorPlan}
+              title={`Režim ${label} (M)`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="toolbar-group" role="group" aria-label="Nástroj">
           <button
             className={tool === 'pan' ? 'active' : ''}
@@ -1043,34 +1277,62 @@ export function App() {
           </button>
         </div>
         <span className="toolbar-separator" />
-        <div className="toolbar-group" role="group" aria-label="Umístit prvek">
-          {PLACE_TOOLS.map(({ tool: t, kind }) => (
-            <button
-              key={t}
-              className={tool === t ? 'active' : ''}
-              onClick={() => setTool(t)}
-              disabled={!floorPlan || (kind === 'consumer' && !placingType)}
-              title={`Umístit: ${NODE_KIND_LABELS[kind]}`}
-            >
-              <span
-                className="tool-symbol"
-                style={{
-                  background: NODE_COLORS[kind],
-                  borderRadius: kind === 'consumer' ? '50%' : 2,
-                }}
-              />
-              {NODE_KIND_LABELS[kind]}
-            </button>
-          ))}
-        </div>
-        <button
-          className={tool === 'branch' ? 'active' : ''}
-          onClick={() => setTool('branch')}
-          disabled={!floorPlan}
-          title="Nakreslit kabel mezi prvky"
-        >
-          Kabel
-        </button>
+        {mode === 'furniture' && (
+          <div className="toolbar-group" role="group" aria-label="Umístit mobiliář">
+            {catalog.furnitureTypes.map((t, i) => (
+              <button
+                key={t.id}
+                className={
+                  tool === 'place-furniture' && placingFurniture?.id === t.id ? 'active' : ''
+                }
+                onClick={() => placeFurniture(t)}
+                disabled={!floorPlan}
+                title={`Umístit: ${t.name}${i < 9 ? ` (${i + 1})` : ''}`}
+              >
+                <span
+                  className="tool-symbol"
+                  style={{
+                    background: FURNITURE_STYLE[t.category].fill,
+                    border: `1.5px solid ${FURNITURE_STYLE[t.category].stroke}`,
+                  }}
+                />
+                {furnitureShortLabel(t)}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === 'power' && (
+          <div className="toolbar-group" role="group" aria-label="Umístit prvek">
+            {PLACE_TOOLS.map(({ tool: t, kind }) => (
+              <button
+                key={t}
+                className={tool === t ? 'active' : ''}
+                onClick={() => setTool(t)}
+                disabled={!floorPlan || (kind === 'consumer' && !placingType)}
+                title={`Umístit: ${NODE_KIND_LABELS[kind]}`}
+              >
+                <span
+                  className="tool-symbol"
+                  style={{
+                    background: NODE_COLORS[kind],
+                    borderRadius: kind === 'consumer' ? '50%' : 2,
+                  }}
+                />
+                {NODE_KIND_LABELS[kind]}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === 'power' && (
+          <button
+            className={tool === 'branch' ? 'active' : ''}
+            onClick={() => setTool('branch')}
+            disabled={!floorPlan}
+            title="Nakreslit kabel mezi prvky"
+          >
+            Kabel
+          </button>
+        )}
         {cropRegions.length > 0 && (
           <button
             onClick={() => dispatch({ type: 'cropCleared' })}
@@ -1084,8 +1346,14 @@ export function App() {
             Stránka {floorPlan.page.number}/{floorPlan.page.count}
           </button>
         )}
-        <button onClick={() => setBomOpen(true)} disabled={state.nodes.length === 0}>
+        <button
+          onClick={() => setBomOpen(true)}
+          disabled={state.nodes.length === 0 && state.furniture.length === 0}
+        >
           Seznamy
+        </button>
+        <button onClick={requestPrint} disabled={!floorPlan} title={`Tisk / PDF (${MOD_KEY} + P)`}>
+          Tisk
         </button>
         <button
           onClick={() => setFitRequest((n) => n + 1)}
@@ -1254,6 +1522,11 @@ export function App() {
                 {notice}
               </div>
             )}
+            {exportJob && (
+              <div className="banner banner-info" role="status">
+                Připravuji plán k tisku ({exportJob.options.paper})…
+              </div>
+            )}
             {floorPlan && tool === 'branch' && (
               <div className="banner banner-info">
                 {branchDraft
@@ -1265,6 +1538,9 @@ export function App() {
               <div className="banner banner-info">
                 {tool === 'place-consumer' && placingType
                   ? `Umísťujete: ${iconText(placingType.icon)} ${placingType.name}. Typ změníte v knihovně vpravo. `
+                  : ''}
+                {tool === 'place-furniture' && placingFurniture
+                  ? `Umísťujete: ${placingFurniture.name}. Vybraný kus otočíte klávesou R. `
                   : ''}
                 Klikněte do půdorysu pro umístění prvku. Esc ukončí umísťování.
               </div>
@@ -1312,6 +1588,18 @@ export function App() {
             markerScale={MARKER_SCALE[viewSettings.markerSize]}
             showLabels={viewSettings.labels}
             exportRef={exportRef}
+            printSymbolPx={exportJob?.layout.symbolPx ?? null}
+            furniture={state.furniture}
+            metersPerPixel={metersPerPixel}
+            selectedFurnitureId={selectedFurnitureId}
+            onSelectFurniture={selectFurniture}
+            onMoveFurniture={moveFurniture}
+            onFurnitureContextMenu={(id, at) => {
+              selectFurniture(id);
+              setContextMenu({ kind: 'furniture', id, at });
+            }}
+            layers={exportJob ? exportJob.options.layers : viewSettings.layers}
+            activeLayer={mode}
             obstacleGrid={obstacles.grid}
             walls={state.routing.walls}
             passages={state.routing.passages}
@@ -1340,7 +1628,26 @@ export function App() {
           />
         </div>
         {/* Always rendered so the canvas width does not change when a plan loads. */}
-        {selectedBranch ? (
+        {mode === 'furniture' ? (
+          selectedFurniture ? (
+            <FurniturePanel
+              item={selectedFurniture}
+              types={catalog.furnitureTypes}
+              onChange={updateFurniture}
+              onDuplicate={() => duplicateFurniture(selectedFurniture.id)}
+              onDelete={() => deleteFurniture(selectedFurniture.id)}
+            />
+          ) : (
+            <FurnitureLibrary
+              types={catalog.furnitureTypes}
+              placingTypeId={tool === 'place-furniture' ? (placingFurniture?.id ?? null) : null}
+              hasScale={state.scale !== null}
+              summary={furnitureSummary}
+              onPlace={placeFurniture}
+              onOpenCatalog={() => setCatalogOpen(true)}
+            />
+          )
+        ) : selectedBranch ? (
           <BranchPanel
             catalog={catalog}
             branch={selectedBranch}
@@ -1527,6 +1834,31 @@ export function App() {
               />{' '}
               Popisky
             </label>
+            <span className="layer-toggles" role="group" aria-label="Vrstvy">
+              Vrstvy:
+              {(
+                [
+                  ['power', 'Elektřina'],
+                  ['furniture', 'Mobiliář'],
+                ] as const
+              ).map(([layer, label]) => (
+                <label key={layer}>
+                  <input
+                    type="checkbox"
+                    checked={viewSettings.layers[layer]}
+                    // The layer being edited stays visible.
+                    disabled={mode === layer}
+                    onChange={(e) =>
+                      setViewSettings((v) => ({
+                        ...v,
+                        layers: { ...v.layers, [layer]: e.target.checked },
+                      }))
+                    }
+                  />{' '}
+                  {label}
+                </label>
+              ))}
+            </span>
             <label title="Každý kabel vlastní barvou (v exportu vždy)">
               <input
                 type="checkbox"
@@ -1577,6 +1909,7 @@ export function App() {
           catalog={catalog}
           bom={bom}
           inventory={inventory}
+          furniture={furnitureSummary}
           unresolved={bom.unresolvedBranchIds.map((id) =>
             issueSubject(
               { severity: 'info', code: 'cable-too-long', branchId: id },
@@ -1595,7 +1928,9 @@ export function App() {
                         'spotrebice',
                         consumersToCsv(catalog, inventory.consumers, inventory.consumerTypes),
                       ]
-                    : ['kabely', bomToCsv(catalog, bom)];
+                    : kind === 'furniture'
+                      ? ['mobiliar', furnitureToCsv(furnitureSummary)]
+                      : ['kabely', bomToCsv(catalog, bom)];
             downloadFile(
               projectFileName(state).replace('.fpp.json', `-${suffix}.csv`),
               csv,
@@ -1616,9 +1951,22 @@ export function App() {
         analysis={analysis}
         bom={bom}
         inventory={inventory}
-        image={printJob?.image ?? null}
+        plan={printJob?.plan ?? null}
+        report={printJob?.report ?? true}
+        furniture={furnitureSummary}
         issueSubject={nameOfIssue}
       />
+
+      {printDialogOpen && printRegion && (
+        <PrintDialog
+          options={viewSettings.print}
+          region={printRegion}
+          cropped={cropRegions.length > 0}
+          onChange={(print) => setViewSettings((v) => ({ ...v, print }))}
+          onPrint={startPrint}
+          onCancel={() => setPrintDialogOpen(false)}
+        />
+      )}
 
       {catalogOpen && (
         <CatalogDialog

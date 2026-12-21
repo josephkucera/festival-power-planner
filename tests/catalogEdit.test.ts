@@ -82,6 +82,22 @@ describe('catalog validation', () => {
     ]);
   });
 
+  it('checks furniture types; an empty list is fine', () => {
+    expect(validateCatalog({ ...catalog, furnitureTypes: [] })).toEqual([]);
+    const [first] = catalog.furnitureTypes;
+    if (!first) throw new Error('missing furniture');
+    const problems = validateCatalog({
+      ...catalog,
+      furnitureTypes: [first, { ...first, id: 'copy', width: 0 }, { ...first, id: 'e', name: ' ' }],
+    });
+    expect(problems.map((p) => [p.item, p.field, p.code])).toEqual([
+      [first.id, 'name', 'duplicate'],
+      ['copy', 'name', 'duplicate'],
+      ['copy', 'width', 'positive'],
+      ['e', 'name', 'required'],
+    ]);
+  });
+
   it('checks setting ranges', () => {
     expect(settingInRange('lengthReserve', 0)).toBe(true);
     expect(settingInRange('lengthReserve', 1.5)).toBe(false);
@@ -157,6 +173,11 @@ describe('catalog maintenance', () => {
       56,
     );
     expect(parseCatalog({ ...stored, cableTypes: [] }, catalog)).toBeNull();
+    // Catalogs stored before furniture existed get the default furniture types.
+    const noFurniture: Record<string, unknown> = { ...stored };
+    delete noFurniture.furnitureTypes;
+    expect(parseCatalog(noFurniture, catalog)?.furnitureTypes).toEqual(catalog.furnitureTypes);
+    expect(parseCatalog({ ...stored, furnitureTypes: [{ id: 'x' }] }, catalog)).toBeNull();
     expect(parseCatalog('nonsense', catalog)).toBeNull();
   });
 });

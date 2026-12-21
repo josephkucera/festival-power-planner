@@ -7,12 +7,19 @@ import type {
   PlanningSettings,
   StandardLengths,
 } from './catalog';
+import { isFurnitureType } from './furniture';
 import type { Branch, ConsumerType, Id, PlanNode } from './model';
 
 /** Validation and maintenance of a user-edited catalog. */
 
 export type CatalogSection =
-  'connectors' | 'cableTypes' | 'standardLengths' | 'breakers' | 'settings' | 'defaults';
+  | 'connectors'
+  | 'cableTypes'
+  | 'standardLengths'
+  | 'breakers'
+  | 'settings'
+  | 'defaults'
+  | 'furnitureTypes';
 
 export type CatalogProblemCode =
   /** Text must not be empty. */
@@ -198,6 +205,20 @@ function defaultsProblems(catalog: Catalog): CatalogProblem[] {
   return problems;
 }
 
+function furnitureProblems(catalog: Catalog): CatalogProblem[] {
+  const problems: CatalogProblem[] = [];
+  const add = (item: string, field: string, code: CatalogProblemCode) =>
+    problems.push({ section: 'furnitureTypes', item, field, code });
+  const dupNames = duplicates(catalog.furnitureTypes, (t) => normName(t.name));
+  for (const t of catalog.furnitureTypes) {
+    if (t.name.trim() === '') add(t.id, 'name', 'required');
+    else if (dupNames.has(normName(t.name))) add(t.id, 'name', 'duplicate');
+    if (!isPositive(t.width)) add(t.id, 'width', 'positive');
+    if (!isPositive(t.depth)) add(t.id, 'depth', 'positive');
+  }
+  return problems;
+}
+
 /** All problems of a catalog; an empty list means it can be used for calculations. */
 export function validateCatalog(catalog: Catalog): CatalogProblem[] {
   return [
@@ -207,6 +228,7 @@ export function validateCatalog(catalog: Catalog): CatalogProblem[] {
     ...breakerProblems(catalog),
     ...settingsProblems(catalog.settings),
     ...defaultsProblems(catalog),
+    ...furnitureProblems(catalog),
   ];
 }
 
@@ -436,13 +458,16 @@ function isArrayOf<T>(v: unknown, guard: (x: unknown) => x is T): v is T[] {
 export function parseCatalog(data: unknown, fallback: Catalog): Catalog | null {
   if (!isObj(data)) return null;
   const { connectors, cableTypes, breakers, standardLengths, settings, defaults } = data;
+  // Catalogs stored before furniture existed get the default furniture types.
+  const furnitureTypes = data.furnitureTypes ?? fallback.furnitureTypes;
   if (
     !isArrayOf(connectors, isConnectorSpec) ||
     !isArrayOf(cableTypes, isCableTypeSpec) ||
     !isArrayOf(breakers, isBreakerSpec) ||
     !isArrayOf(standardLengths, isStandardLengths) ||
     !isObj(settings) ||
-    !isObj(defaults)
+    !isObj(defaults) ||
+    !isArrayOf(furnitureTypes, isFurnitureType)
   ) {
     return null;
   }
@@ -480,6 +505,7 @@ export function parseCatalog(data: unknown, fallback: Catalog): Catalog | null {
     standardLengths,
     settings: mergedSettings,
     defaults: mergedDefaults,
+    furnitureTypes,
   };
   return validateCatalog(catalog).length === 0 ? catalog : null;
 }

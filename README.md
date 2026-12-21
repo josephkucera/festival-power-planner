@@ -15,9 +15,13 @@ rozvaděče, spotřebiče, kabelové větve, kontrola zatížení a seznam potř
 - rozpoznání zdí z půdorysu (s ručním doplněním zdí a průchodů) a automatické vedení kabelů
   nejkratší cestou kolem zdí,
 - kontrola přetížení, jističů, symetrie fází a úbytku napětí,
-- seznam kabelů s exportem do CSV, tiskový report (PDF), uložení a otevření projektu,
+- mobiliář (nůžkové stany, stoly a další typy z katalogu) ve skutečné velikosti, v samostatném
+  režimu a vrstvě, se soupisem kusů,
+- seznam kabelů a mobiliáře s exportem do CSV, uložení a otevření projektu,
+- tisk / PDF: plán na samostatné straně A4–A1 na šířku, nebo rozdělený na listy A4 k slepení,
+  s volbou vrstev; za ním kontrola zapojení a seznamy,
 - automatické ukládání rozpracovaného projektu v prohlížeči,
-- úprava katalogu (konektory, kabely, standardní délky, jističe, parametry výpočtů),
+- úprava katalogu (konektory, kabely, standardní délky, jističe, parametry výpočtů, mobiliář),
 - zpět / znovu a klávesové zkratky (nápověda pod tlačítkem **?**).
 
 Katalog i knihovna typů spotřebičů se ukládají v prohlížeči a jsou společné pro všechny projekty.

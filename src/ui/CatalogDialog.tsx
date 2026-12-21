@@ -14,16 +14,23 @@ import {
   type CatalogSection,
   type CatalogUsage,
 } from '../domain/catalogEdit';
+import {
+  FURNITURE_CATEGORIES,
+  FURNITURE_CATEGORY_LABELS,
+  type FurnitureCategory,
+  type FurnitureType,
+} from '../domain/furniture';
 import type { Id } from '../domain/model';
 import { czPlural, formatNumber, parseNonNegativeNumber, parsePieces } from './format';
 
-type Tab = 'connectors' | 'cables' | 'lengths' | 'settings';
+type Tab = 'connectors' | 'cables' | 'lengths' | 'settings' | 'furniture';
 
 const TABS: { id: Tab; label: string; sections: CatalogSection[] }[] = [
   { id: 'connectors', label: 'Konektory', sections: ['connectors'] },
   { id: 'cables', label: 'Kabely', sections: ['cableTypes'] },
   { id: 'lengths', label: 'Délky a jističe', sections: ['standardLengths', 'breakers'] },
   { id: 'settings', label: 'Výpočty a výchozí hodnoty', sections: ['settings', 'defaults'] },
+  { id: 'furniture', label: 'Mobiliář', sections: ['furnitureTypes'] },
 ];
 
 const SETTING_FIELDS: {
@@ -194,13 +201,30 @@ export function CatalogDialog({ catalog, usage, onReset, onSave, onCancel }: Pro
     problems.filter((p) => t.sections.includes(p.section));
   const changed = JSON.stringify(draft) !== JSON.stringify(catalog);
 
-  const allIds = [...draft.connectors.map((c) => c.id), ...draft.cableTypes.map((c) => c.id)];
+  const allIds = [
+    ...draft.connectors.map((c) => c.id),
+    ...draft.cableTypes.map((c) => c.id),
+    ...draft.furnitureTypes.map((t) => t.id),
+  ];
   const update = (patch: Partial<Catalog>) => setDraft((d) => ({ ...d, ...patch }));
 
   const setConnector = (id: Id, patch: Partial<ConnectorSpec>) =>
     update({ connectors: draft.connectors.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
   const setCable = (id: Id, patch: Partial<CableTypeSpec>) =>
     update({ cableTypes: draft.cableTypes.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
+  const setFurniture = (id: Id, patch: Partial<FurnitureType>) =>
+    update({
+      furnitureTypes: draft.furnitureTypes.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    });
+  const addFurniture = () => {
+    const name = 'Nový stůl';
+    update({
+      furnitureTypes: [
+        ...draft.furnitureTypes,
+        { id: newCatalogId(name, allIds), name, category: 'table', width: 1.8, depth: 0.8 },
+      ],
+    });
+  };
   const setBreaker = (index: number, patch: Partial<BreakerSpec>) =>
     update({ breakers: draft.breakers.map((b, i) => (i === index ? { ...b, ...patch } : b)) });
   const setDefaults = (patch: Partial<ElementDefaults>) =>
@@ -242,6 +266,8 @@ export function CatalogDialog({ catalog, usage, onReset, onSave, onCancel }: Pro
   const itemName = (p: CatalogProblem) => {
     if (p.section === 'connectors') return draft.connectors.find((c) => c.id === p.item)?.name;
     if (p.section === 'cableTypes') return draft.cableTypes.find((c) => c.id === p.item)?.name;
+    if (p.section === 'furnitureTypes')
+      return draft.furnitureTypes.find((t) => t.id === p.item)?.name;
     if (p.section === 'standardLengths' && p.item) return `${p.item} V`;
     if (p.section === 'breakers' && p.item) {
       const b = draft.breakers[Number(p.item)];
@@ -478,6 +504,86 @@ export function CatalogDialog({ catalog, usage, onReset, onSave, onCancel }: Pro
               <p className="small muted">
                 Zatížitelnost je orientační a závisí na způsobu uložení, teplotě a navinutí kabelu
                 na bubnu.
+              </p>
+            </>
+          )}
+
+          {tab === 'furniture' && (
+            <>
+              <table className="catalog-table">
+                <thead>
+                  <tr>
+                    <th>Název</th>
+                    <th>Druh</th>
+                    <th className="num">Šířka (m)</th>
+                    <th className="num">Hloubka (m)</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.furnitureTypes.map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        <input
+                          aria-label="Název"
+                          value={t.name}
+                          aria-invalid={invalid('furnitureTypes', t.id, 'name')}
+                          onChange={(e) => setFurniture(t.id, { name: e.target.value })}
+                        />
+                      </td>
+                      <td>
+                        <select
+                          aria-label="Druh"
+                          value={t.category}
+                          onChange={(e) =>
+                            setFurniture(t.id, { category: e.target.value as FurnitureCategory })
+                          }
+                        >
+                          {FURNITURE_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {FURNITURE_CATEGORY_LABELS[c]}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="num">
+                        <NumInput
+                          label="Šířka"
+                          value={t.width}
+                          invalid={invalid('furnitureTypes', t.id, 'width')}
+                          onChange={(width) => setFurniture(t.id, { width })}
+                        />
+                      </td>
+                      <td className="num">
+                        <NumInput
+                          label="Hloubka"
+                          value={t.depth}
+                          invalid={invalid('furnitureTypes', t.id, 'depth')}
+                          onChange={(depth) => setFurniture(t.id, { depth })}
+                        />
+                      </td>
+                      <td>
+                        <button
+                          className="icon-button"
+                          aria-label={`Smazat ${t.name}`}
+                          title="Smazat (už rozmístěné kusy v plánu zůstanou)"
+                          onClick={() =>
+                            update({
+                              furnitureTypes: draft.furnitureTypes.filter((x) => x.id !== t.id),
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <button onClick={addFurniture}>+ Přidat typ mobiliáře</button>
+              <p className="small muted">
+                Rozměry jsou půdorysné (šířka × hloubka). Rozmístěné kusy si rozměr pamatují; změna
+                typu se projeví u nově umístěných kusů nebo po změně typu v panelu kusu.
               </p>
             </>
           )}

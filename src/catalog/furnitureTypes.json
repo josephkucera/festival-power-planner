@@ -1,0 +1,24 @@
+[
+  { "id": "tent-3x3", "name": "Nůžkový stan 3×3 m", "category": "tent", "width": 3, "depth": 3 },
+  {
+    "id": "table-200x100",
+    "name": "Stůl Nivtec 2×1 m",
+    "category": "table",
+    "width": 2,
+    "depth": 1
+  },
+  {
+    "id": "table-100x100",
+    "name": "Stůl Nivtec 1×1 m",
+    "category": "table",
+    "width": 1,
+    "depth": 1
+  },
+  {
+    "id": "table-200x50",
+    "name": "Stůl Nivtec 2×0,5 m",
+    "category": "table",
+    "width": 2,
+    "depth": 0.5
+  }
+]

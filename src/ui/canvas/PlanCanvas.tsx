@@ -9,6 +9,7 @@ import {
   snapAngle,
   type Rect as PlanRect,
 } from '../../domain/geometry';
+import type { FurnitureItem } from '../../domain/furniture';
 import type { ObstacleGrid } from '../../domain/routing';
 import type { Id, PlanNode, Point } from '../../domain/model';
 import type { Calibration, FloorPlan } from '../../state/planState';
@@ -21,6 +22,8 @@ import { BranchShape, type BranchView } from './BranchShape';
 import { RemoveButton } from './RemoveButton';
 import { WallsLayer } from './WallsLayer';
 import { NodeShape } from './NodeShape';
+import { FurnitureShape } from './FurnitureShape';
+import { renderPdfRegion } from '../floorPlan/pdfDetail';
 import { useImage } from './useImage';
 import { usePdfDetail, type PdfDetail } from './usePdfDetail';
 
@@ -72,16 +75,39 @@ interface Props {
   onWallRemove: (index: number) => void;
   onPassageAdd: (rect: PlanRect) => void;
   onPassageRemove: (index: number) => void;
-  /** Receives a function that renders the plan (crop or whole plan plus nodes) as PNG. */
-  exportRef?: { current: (() => string | null) | null };
+  /** Receives a function that renders a region of the plan for printing. */
+  exportRef?: { current: PlanExporter | null };
+  /** While exporting: plan px per symbol px, so symbols get a fixed size on paper. */
+  printSymbolPx?: number | null;
+  /** Tents, tables etc.; drawn only with a scale (they have a real size). */
+  furniture: FurnitureItem[];
+  metersPerPixel: number | null;
+  selectedFurnitureId: Id | null;
+  onSelectFurniture: (id: Id) => void;
+  onMoveFurniture: (id: Id, position: Point) => void;
+  onFurnitureContextMenu: (id: Id, client: Point) => void;
+  /** Which layers are drawn. */
+  layers: { power: boolean; furniture: boolean };
+  /** Which layer reacts to the mouse (the other one is only shown). */
+  activeLayer: 'power' | 'furniture';
   /** Incremented by the parent to request "fit to screen". */
   fitRequest: number;
   onZoomChange: (zoom: number) => void;
 }
 
+/**
+ * Renders a region of the plan (plan px) into a canvas of the given size: the floor plan
+ * (PDFs re-rendered sharp at that size), clipped to the crop, with the visible layers on top.
+ */
+export type PlanExporter = (
+  region: PlanRect,
+  size: { width: number; height: number },
+) => Promise<HTMLCanvasElement | null>;
+
 const CALIBRATION_COLOR = '#d9480f';
-/** Width of the exported plan image in px (a landscape A4 page at about 300 dpi). */
-const EXPORT_WIDTH = 3300;
+/** Opacity of the layer that is shown but not being edited. */
+const INACTIVE_LAYER_OPACITY = 0.45;
+
 const CROP_COLOR = '#1864ab';
 /** A click this close (screen px) to the last wall point finishes the wall. */
 const FINISH_RADIUS = 6;
@@ -118,6 +144,15 @@ export function PlanCanvas({
   nodeStatus,
   nodeCounts,
   exportRef,
+  printSymbolPx = null,
+  furniture,
+  metersPerPixel,
+  selectedFurnitureId,
+  onSelectFurniture,
+  onMoveFurniture,
+  onFurnitureContextMenu,
+  layers,
+  activeLayer,
   empty,
   obstacleGrid,
   walls,
@@ -132,6 +167,7 @@ export function PlanCanvas({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  const imageLayerRef = useRef<Konva.Layer>(null);
   const size = useElementSize(containerRef);
   const image = useImage(floorPlan?.src);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
@@ -224,26 +260,63 @@ export function PlanCanvas({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // Plan snapshot for printing: exactly the crop (or the whole plan), at good resolution.
+  // Plan snapshot for printing: the floor plan at full resolution under the symbol layers.
   useEffect(() => {
     if (!exportRef) return;
-    exportRef.current = () => {
+    exportRef.current = async (r, size) => {
       const stage = stageRef.current;
-      if (!stage || !floorPlan) return null;
-      const r = boundingRect(cropRegions) ?? {
-        x: 0,
-        y: 0,
-        width: floorPlan.width,
-        height: floorPlan.height,
-      };
+      const imageLayer = imageLayerRef.current;
+      if (!stage || !imageLayer || !floorPlan || !image) return null;
       const s = view.scale;
-      return stage.toDataURL({
-        x: view.x + r.x * s,
-        y: view.y + r.y * s,
-        width: r.width * s,
-        height: r.height * s,
-        pixelRatio: Math.min(6, EXPORT_WIDTH / (r.width * s)),
-      });
+      const pixelScale = size.width / r.width;
+      // Symbols and cables only; the floor plan is drawn separately at full resolution.
+      imageLayer.visible(false);
+      let overlay: HTMLCanvasElement;
+      try {
+        overlay = stage.toCanvas({
+          x: view.x + r.x * s,
+          y: view.y + r.y * s,
+          width: r.width * s,
+          height: r.height * s,
+          pixelRatio: pixelScale / s,
+        });
+      } finally {
+        imageLayer.visible(true);
+      }
+      const pdf =
+        floorPlan.pdfData && floorPlan.page
+          ? await renderPdfRegion({
+              data: floorPlan.pdfData,
+              pageNumber: floorPlan.page.number,
+              planWidth: floorPlan.width,
+              region: r,
+              pixelScale,
+              signal: new AbortController().signal,
+            }).catch((err: unknown) => {
+              console.error('PDF export rendering failed', err);
+              return null;
+            })
+          : null;
+      const canvas = document.createElement('canvas');
+      canvas.width = overlay.width;
+      canvas.height = overlay.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.scale(canvas.width / r.width, canvas.height / r.height);
+      ctx.translate(-r.x, -r.y);
+      if (cropRegions.length > 0) {
+        ctx.beginPath();
+        for (const c of cropRegions) ctx.rect(c.x, c.y, c.width, c.height);
+        ctx.clip();
+      }
+      if (pdf) ctx.drawImage(pdf, r.x, r.y, r.width, r.height);
+      else ctx.drawImage(image, 0, 0, floorPlan.width, floorPlan.height);
+      ctx.restore();
+      ctx.drawImage(overlay, 0, 0);
+      return canvas;
     };
   });
 
@@ -377,8 +450,12 @@ export function PlanCanvas({
 
   // Keep markers a constant size on screen regardless of zoom.
   const px = 1 / view.scale;
-  // Symbols, labels and cables use the user's marker size.
-  const markerPx = markerScale / view.scale;
+  // Symbols, labels and cables use the user's marker size; in exports a fixed size on paper.
+  const markerPx = markerScale * (printSymbolPx ?? 1 / view.scale);
+  const exporting = printSymbolPx !== null;
+  const powerActive = activeLayer === 'power';
+  const powerOpacity = powerActive || exporting ? 1 : INACTIVE_LAYER_OPACITY;
+  const furnitureOpacity = !powerActive || exporting ? 1 : 0.8;
 
   return (
     <div
@@ -410,7 +487,7 @@ export function PlanCanvas({
             setPointer(p && wallPoint(p, e.evt.shiftKey));
           }}
         >
-          <Layer listening={false}>
+          <Layer listening={false} ref={imageLayerRef}>
             {image && floorPlan && (
               <PlanImage
                 image={image}
@@ -421,6 +498,24 @@ export function PlanCanvas({
               />
             )}
           </Layer>
+          {layers.furniture && metersPerPixel && (
+            <Layer listening={!powerActive && tool === 'pan'} opacity={furnitureOpacity}>
+              {furniture.map((item) => (
+                <FurnitureShape
+                  key={item.id}
+                  item={item}
+                  metersPerPixel={metersPerPixel}
+                  px={markerPx}
+                  selected={item.id === selectedFurnitureId}
+                  showLabel={showLabels || item.id === selectedFurnitureId}
+                  draggable={!powerActive && tool === 'pan'}
+                  onSelect={() => onSelectFurniture(item.id)}
+                  onMove={(position) => onMoveFurniture(item.id, position)}
+                  onContextMenu={(client) => onFurnitureContextMenu(item.id, client)}
+                />
+              ))}
+            </Layer>
+          )}
           {tool === 'walls' && (
             <WallsLayer
               grid={obstacleGrid}
@@ -467,7 +562,11 @@ export function PlanCanvas({
               )}
             </Layer>
           )}
-          <Layer listening={tool === 'pan'}>
+          <Layer
+            listening={powerActive && tool === 'pan'}
+            visible={layers.power}
+            opacity={powerOpacity}
+          >
             {branches.map((b) => (
               <BranchShape
                 key={b.id}
@@ -494,7 +593,11 @@ export function PlanCanvas({
               />
             )}
           </Layer>
-          <Layer listening={tool !== 'crop' && tool !== 'calibrate' && tool !== 'walls'}>
+          <Layer
+            listening={powerActive && tool !== 'crop' && tool !== 'calibrate' && tool !== 'walls'}
+            visible={layers.power}
+            opacity={powerOpacity}
+          >
             {nodes.map((node) => (
               <NodeShape
                 key={node.id}

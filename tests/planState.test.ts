@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultCatalog } from '../src/catalog';
+import { createFurniture } from '../src/domain/furniture';
 import { createSource } from '../src/domain/nodes';
 import { DEFAULT_ROUTING } from '../src/domain/routing';
 import { createHistory } from '../src/state/history';
@@ -41,6 +42,7 @@ describe('planReducer', () => {
       nodes: [],
       branches: [],
       routing: DEFAULT_ROUTING,
+      furniture: [],
     });
   });
 
@@ -158,6 +160,44 @@ describe('nodes', () => {
       },
     });
     expect(updated.nodes[0]).toMatchObject({ icon: '🔥', power: 6000, phases: 3, name: 'Kávovar' });
+  });
+});
+
+describe('furniture actions', () => {
+  it('adds, moves (one undo step per item) and removes furniture', () => {
+    const [tent] = defaultCatalog.furnitureTypes;
+    if (!tent) throw new Error('missing furniture');
+    const item = createFurniture(tent, { id: 'F', position: { x: 10, y: 10 } });
+    let h = createHistory(initialPlanState);
+    h = planHistoryReducer(h, { type: 'apply', action: { type: 'furnitureAdded', item }, at: 0 });
+    for (const [x, at] of [
+      [20, 100],
+      [30, 200],
+    ] as const) {
+      h = planHistoryReducer(h, {
+        type: 'apply',
+        action: { type: 'furnitureUpdated', item: { ...item, position: { x, y: 10 } } },
+        at,
+      });
+    }
+    expect(h.present.furniture[0]?.position.x).toBe(30);
+    expect(h.past).toHaveLength(2);
+    h = planHistoryReducer(h, {
+      type: 'apply',
+      action: { type: 'furnitureRemoved', id: 'F' },
+      at: 5000,
+    });
+    expect(h.present.furniture).toEqual([]);
+    h = planHistoryReducer(h, { type: 'undo' });
+    expect(h.present.furniture[0]?.position.x).toBe(30);
+  });
+
+  it('clears furniture with a new floor plan', () => {
+    const [tent] = defaultCatalog.furnitureTypes;
+    if (!tent) throw new Error('missing furniture');
+    const item = createFurniture(tent, { id: 'F', position: { x: 10, y: 10 } });
+    const state = planReducer(initialPlanState, { type: 'furnitureAdded', item });
+    expect(planReducer(state, { type: 'floorPlanLoaded', floorPlan: plan }).furniture).toEqual([]);
   });
 });
 

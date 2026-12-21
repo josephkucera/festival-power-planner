@@ -52,7 +52,16 @@ body,
 
 .toolbar h1 {
   font-size: 16px;
-  margin: 0 12px 0 0;
+  margin: 0 6px 0 0;
+}
+
+/* Compact, so the toolbar fits one line on common laptop screens. */
+.toolbar button {
+  padding: 5px 9px;
+}
+
+.toolbar .tool-symbol {
+  margin-right: 5px;
 }
 
 .toolbar-group {
@@ -312,7 +321,8 @@ button.link {
 .plan-canvas.tool-place-source,
 .plan-canvas.tool-place-distributor,
 .plan-canvas.tool-place-strip,
-.plan-canvas.tool-place-consumer {
+.plan-canvas.tool-place-consumer,
+.plan-canvas.tool-place-furniture {
   cursor: copy;
 }
 
@@ -758,7 +768,52 @@ button.danger {
     break-after: page;
     display: flex;
     flex-direction: column;
+    align-items: center;
     height: 190mm;
+  }
+
+  @page sheet {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
+  .print-sheet-page {
+    page: sheet;
+    break-after: page;
+    height: 193mm;
+  }
+
+  .print-sheet,
+  .print-overview {
+    display: block;
+    border: 0.2mm solid #adb5bd;
+  }
+
+  .print-overview {
+    position: relative;
+  }
+
+  .print-overview img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .print-overview-sheet {
+    position: absolute;
+    box-sizing: border-box;
+    border: 0.4mm dashed #1864ab;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .print-overview-sheet span {
+    padding: 1mm 2mm;
+    font-size: 14pt;
+    font-weight: 700;
+    color: #1864ab;
+    background: rgb(255 255 255 / 80%);
   }
 
   .print-plan-caption {
@@ -769,9 +824,7 @@ button.danger {
 
   .print-plan {
     display: block;
-    flex: 1;
-    min-height: 0;
-    width: 100%;
+    max-width: 100%;
     object-fit: contain;
   }
 
@@ -981,6 +1034,13 @@ kbd {
   font-size: 12px;
 }
 
+.layer-toggles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
 .view-settings label {
   display: flex;
   align-items: center;
@@ -1138,4 +1198,68 @@ table.bom + table.bom {
   writing-mode: vertical-lr;
   direction: rtl;
   cursor: pointer;
+}
+
+.mode-switch button.active {
+  font-weight: 600;
+}
+
+.furniture-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+
+.furniture-swatch span {
+  display: block;
+  box-sizing: border-box;
+  border: 1.5px solid;
+}
+
+.print-dialog {
+  width: 460px;
+}
+
+.print-dialog fieldset {
+  margin: 0 0 12px;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.print-dialog legend {
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.print-dialog label.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.print-dialog .small {
+  margin: 6px 0 0;
+}
+
+/* Narrower screens: the tools matter more than the title and the zoom readout. */
+@media (max-width: 1500px) {
+  .toolbar h1 {
+    display: none;
+  }
+}
+
+@media (max-width: 1360px) {
+  .toolbar-zoom {
+    display: none;
+  }
+
+  .toolbar-zoom + button {
+    margin-left: auto;
+  }
 }

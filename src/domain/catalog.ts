@@ -1,3 +1,4 @@
+import type { FurnitureType } from './furniture';
 import type { Id, PhaseCount } from './model';
 
 /** Catalog types. The data itself lives in src/catalog/. */
@@ -83,6 +84,8 @@ export interface Catalog {
   standardLengths: StandardLengths[];
   settings: PlanningSettings;
   defaults: ElementDefaults;
+  /** Tents, tables etc. that can be placed on the plan (may be empty). */
+  furnitureTypes: FurnitureType[];
 }
 
 export function findConnector(catalog: Catalog, id: Id): ConnectorSpec {

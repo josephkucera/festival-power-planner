@@ -9,6 +9,7 @@ import {
   type CatalogExtract,
 } from '../domain/catalogEdit';
 import { parseConsumerTypes } from '../domain/consumerTypes';
+import { isFurnitureItem, type FurnitureItem } from '../domain/furniture';
 import type { Rect } from '../domain/geometry';
 import type { Branch, ConsumerType, PlanNode, Point } from '../domain/model';
 import { initialPlanState, type Calibration, type FloorPlan, type PlanState } from './planState';
@@ -34,6 +35,8 @@ export interface ProjectFile {
   routing?: RoutingSettings;
   /** Catalog entries used in the project (custom connectors/cables travel with it). */
   catalog?: CatalogExtract;
+  /** Tents, tables etc. (missing in older files). */
+  furniture?: FurnitureItem[];
 }
 
 export function serializeProject(
@@ -58,6 +61,7 @@ export function serializeProject(
     consumerTypes,
     routing: state.routing,
     catalog: extractUsedCatalog(catalog, state, consumerTypes),
+    furniture: state.furniture,
   };
 }
 
@@ -232,6 +236,10 @@ export function parseProject(localCatalog: Catalog, data: unknown): ParsedProjec
   ) {
     return { ok: false, problem: 'invalid-data' };
   }
+  const furniture = data.furniture ?? [];
+  if (!Array.isArray(furniture) || !furniture.every(isFurnitureItem)) {
+    return { ok: false, problem: 'invalid-data' };
+  }
   const embedded = parseCatalogExtract(data.catalog);
   const routing = parseRouting(data.routing);
   if (!embedded || !routing) return { ok: false, problem: 'invalid-data' };
@@ -255,6 +263,7 @@ export function parseProject(localCatalog: Catalog, data: unknown): ParsedProjec
     nodes,
     branches: reconcileBranches(nodes, branches),
     routing,
+    furniture,
   };
   return {
     ok: true,

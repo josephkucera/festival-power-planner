@@ -2,6 +2,7 @@ import { clipRect, scaleFromCalibration, type Rect } from '../domain/geometry';
 import type { Catalog } from '../domain/catalog';
 import { reconcileBranches } from '../domain/branches';
 import { syncConsumersWithType } from '../domain/consumerTypes';
+import type { FurnitureItem } from '../domain/furniture';
 import type { Branch, ConsumerType, Id, PlanNode, Point, Scale } from '../domain/model';
 import { withHistory } from './history';
 import { DEFAULT_ROUTING, type RoutingSettings } from '../domain/routing';
@@ -46,6 +47,8 @@ export interface PlanState {
   branches: Branch[];
   /** Wall detection and cable routing settings, hand-drawn walls and passages. */
   routing: RoutingSettings;
+  /** Tents, tables and other furniture (independent of the electrical network). */
+  furniture: FurnitureItem[];
 }
 
 export type PlanAction =
@@ -74,6 +77,10 @@ export type PlanAction =
   | { type: 'wallRemoved'; index: number }
   | { type: 'passageAdded'; rect: Rect }
   | { type: 'passageRemoved'; index: number }
+  | { type: 'furnitureAdded'; item: FurnitureItem }
+  | { type: 'furnitureUpdated'; item: FurnitureItem }
+  | { type: 'furnitureRemoved'; id: Id }
+
   /** Replace everything with a loaded project. */
   | { type: 'projectLoaded'; state: PlanState };
 
@@ -85,6 +92,7 @@ export const initialPlanState: PlanState = {
   nodes: [],
   branches: [],
   routing: DEFAULT_ROUTING,
+  furniture: [],
 };
 
 function reduce(state: PlanState, action: PlanAction): PlanState {
@@ -193,6 +201,15 @@ function reduce(state: PlanState, action: PlanAction): PlanState {
           passages: state.routing.passages.filter((_, i) => i !== action.index),
         },
       };
+    case 'furnitureAdded':
+      return { ...state, furniture: [...state.furniture, action.item] };
+    case 'furnitureUpdated':
+      return {
+        ...state,
+        furniture: state.furniture.map((f) => (f.id === action.item.id ? action.item : f)),
+      };
+    case 'furnitureRemoved':
+      return { ...state, furniture: state.furniture.filter((f) => f.id !== action.id) };
     case 'consumerTypeUpdated':
       return {
         ...state,
@@ -220,6 +237,7 @@ export const planHistoryReducer = withHistory(planReducer, {
   coalesceKey: (a) => {
     if (a.type === 'nodeUpdated') return `node:${a.node.id}`;
     if (a.type === 'branchUpdated') return `branch:${a.branch.id}`;
+    if (a.type === 'furnitureUpdated') return `furniture:${a.item.id}`;
     // Dragging a slider is one step.
     if (a.type === 'routingChanged') return `routing:${Object.keys(a.patch).join(',')}`;
     return null;

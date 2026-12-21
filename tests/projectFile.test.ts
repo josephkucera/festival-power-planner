@@ -3,6 +3,7 @@ import { defaultCatalog as catalog, exampleConsumerTypes } from '../src/catalog'
 import { createBranch, resolveConnection } from '../src/domain/branches';
 import { createConsumerFromType } from '../src/domain/consumerTypes';
 import { findConnector } from '../src/domain/catalog';
+import { createFurniture } from '../src/domain/furniture';
 import { createSource, withSourceConnector } from '../src/domain/nodes';
 import { initialPlanState, planReducer, type PlanState } from '../src/state/planState';
 import { parseProject, projectFileName, serializeProject } from '../src/state/projectFile';
@@ -10,6 +11,9 @@ import { parseProject, projectFileName, serializeProject } from '../src/state/pr
 const found = exampleConsumerTypes.find((t) => t.plugConnectorId === 'cee-400-16');
 if (!found) throw new Error('missing example');
 const type = found;
+const firstFurniture = catalog.furnitureTypes[0];
+if (!firstFurniture) throw new Error('missing furniture');
+const tentType = firstFurniture;
 
 function sampleState(): PlanState {
   // The source's connector must match the coffee machine's plug (no adapters).
@@ -52,6 +56,13 @@ function sampleState(): PlanState {
     toNodeId: 'C',
     route: [{ x: 50, y: 50 }],
   });
+  state = planReducer(state, {
+    type: 'furnitureAdded',
+    item: {
+      ...createFurniture(tentType, { id: 'F', position: { x: 300, y: 200 } }),
+      label: 'Stánek',
+    },
+  });
   return planReducer(state, {
     type: 'branchAdded',
     branch: { ...branch, override: { pieces: [10] } },
@@ -75,6 +86,17 @@ describe('project file', () => {
   it('round-trips through JSON', () => {
     const parsed = parseProject(catalog, JSON.parse(JSON.stringify(file)));
     expect(parsed).toEqual({ ok: true, state, consumerTypes: [type], catalog, catalogAdded: 0 });
+  });
+
+  it('opens older files without furniture and rejects broken furniture', () => {
+    const old: Record<string, unknown> = JSON.parse(JSON.stringify(file));
+    delete old.furniture;
+    const parsed = parseProject(catalog, old);
+    expect(parsed.ok && parsed.state.furniture).toEqual([]);
+    expect(parseProject(catalog, { ...old, furniture: [{ id: 'x' }] })).toEqual({
+      ok: false,
+      problem: 'invalid-data',
+    });
   });
 
   it('embeds the catalog entries the project uses', () => {

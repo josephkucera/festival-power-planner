@@ -5,6 +5,7 @@ import cableTypes from './cableTypes.json';
 import connectors from './connectors.json';
 import consumerTypes from './consumerTypes.json';
 import defaults from './defaults.json';
+import furnitureTypes from './furnitureTypes.json';
 import legacyConsumerTypes from './legacyConsumerTypes.json';
 import settings from './settings.json';
 import standardLengths from './standardLengths.json';
@@ -20,6 +21,7 @@ export const defaultCatalog = {
   standardLengths,
   settings,
   defaults,
+  furnitureTypes,
 } as Catalog;
 
 /** Example consumer types used to seed an empty library (approximate values, editable). */
