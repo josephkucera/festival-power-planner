@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_ZOOM, fitView, zoomAt } from '../src/ui/viewport';
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  WHEEL_ZOOM_STEP,
+  fitView,
+  sliderToZoom,
+  wheelAction,
+  zoomAt,
+  zoomToSlider,
+} from '../src/ui/viewport';
 
 describe('zoomAt', () => {
   it('keeps the plan point under the pointer fixed', () => {
@@ -35,5 +44,51 @@ describe('fitView', () => {
     expect(view.scale).toBeCloseTo(1);
     expect(view.x).toBeCloseTo(24 - 200);
     expect(view.y).toBeCloseTo(149 - 100);
+  });
+});
+
+describe('wheelAction', () => {
+  const base = { deltaX: 0, deltaY: 0, deltaMode: 0, ctrlKey: false };
+
+  it('zooms one gentle step per mouse-wheel notch', () => {
+    expect(wheelAction({ ...base, deltaY: -100, wheelDeltaY: 120 })).toEqual({
+      kind: 'zoom',
+      factor: WHEEL_ZOOM_STEP,
+    });
+    expect(wheelAction({ ...base, deltaY: 3, deltaMode: 1 })).toEqual({
+      kind: 'zoom',
+      factor: 1 / WHEEL_ZOOM_STEP,
+    });
+    expect(WHEEL_ZOOM_STEP).toBeLessThan(1.1);
+  });
+
+  it('pans on a two-finger trackpad scroll', () => {
+    expect(wheelAction({ ...base, deltaY: 4, wheelDeltaY: -12 })).toEqual({
+      kind: 'pan',
+      dx: -0,
+      dy: -4,
+    });
+    expect(wheelAction({ ...base, deltaX: 7, deltaY: 2 })).toEqual({ kind: 'pan', dx: -7, dy: -2 });
+    expect(wheelAction({ ...base, deltaY: 6 })).toMatchObject({ kind: 'pan' });
+  });
+
+  it('zooms smoothly on a pinch, limited per event', () => {
+    const small = wheelAction({ ...base, deltaY: -5, ctrlKey: true });
+    expect(small.kind).toBe('zoom');
+    if (small.kind === 'zoom') {
+      expect(small.factor).toBeGreaterThan(1);
+      expect(small.factor).toBeLessThan(1.05);
+    }
+    const big = wheelAction({ ...base, deltaY: 500, ctrlKey: true });
+    if (big.kind === 'zoom') expect(big.factor).toBeCloseTo(1 / 1.25);
+  });
+});
+
+describe('zoom slider', () => {
+  it('maps zoom logarithmically to 0–1 and back', () => {
+    expect(zoomToSlider(MIN_ZOOM)).toBeCloseTo(0);
+    expect(zoomToSlider(MAX_ZOOM)).toBeCloseTo(1);
+    expect(sliderToZoom(zoomToSlider(1.7))).toBeCloseTo(1.7);
+    expect(sliderToZoom(2)).toBe(MAX_ZOOM);
   });
 });

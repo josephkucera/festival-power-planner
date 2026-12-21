@@ -264,6 +264,7 @@ export function App() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [viewSettings, setViewSettings] = useViewSettings();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [issuesOpen, setIssuesOpen] = useState(false);
   const [tool, setToolState] = useState<Tool>('pan');
   const [pendingSegment, setPendingSegment] = useState<{ a: Point; b: Point } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -440,6 +441,8 @@ export function App() {
       setFitRequest((n) => n + 1);
     }
     if (next !== 'branch') setBranchDraft(null);
+    // Switching to another tool or element drops the selection, so the panel follows the tool.
+    if (next !== tool) selectNode(null);
     setNotice(null);
     setToolState(next);
   };
@@ -898,6 +901,10 @@ export function App() {
     analysis.issues
       .filter((i) => i.nodeId === id || i.branchId === id)
       .map((i) => issueMessage(i, nameOfIssue(i)));
+  const selectIssue = (issue: Issue) => {
+    if (issue.nodeId) selectNode(issue.nodeId);
+    else if (issue.branchId) selectBranch(issue.branchId);
+  };
   const errorCount = analysis.issues.filter((i) => i.severity === 'error').length;
   const warningCount = analysis.issues.filter((i) => i.severity === 'warning').length;
 
@@ -1348,14 +1355,7 @@ export function App() {
             }
             issuesList={
               state.nodes.length > 0 ? (
-                <IssuesList
-                  issues={analysis.issues}
-                  nameOf={nameOfIssue}
-                  onSelect={(issue) => {
-                    if (issue.nodeId) selectNode(issue.nodeId);
-                    else if (issue.branchId) selectBranch(issue.branchId);
-                  }}
-                />
+                <IssuesList issues={analysis.issues} nameOf={nameOfIssue} onSelect={selectIssue} />
               ) : null
             }
             library={
@@ -1366,6 +1366,7 @@ export function App() {
                 usage={(id) => countTypeUsage(state.nodes, id)}
                 onPlace={(type) => {
                   setPlacingTypeId(type.id);
+                  selectNode(null);
                   if (floorPlan) setTool('place-consumer');
                 }}
                 onEdit={(type) => setEditingType({ type, mode: 'edit' })}
@@ -1398,14 +1399,42 @@ export function App() {
             : 'Měřítko nenastaveno'}
         </span>
         {state.nodes.length > 0 && (
-          <span>
-            {errorCount > 0 && (
-              <span className="status-error">
-                ⛔ {errorCount} {czPlural(errorCount, 'chyba', 'chyby', 'chyb')}{' '}
-              </span>
+          <span className="status-issues">
+            <button
+              className="link status-issues-toggle"
+              aria-expanded={issuesOpen}
+              title="Zobrazit upozornění"
+              onClick={() => setIssuesOpen((open) => !open)}
+            >
+              {errorCount > 0 && (
+                <span className="status-error">
+                  ⛔ {errorCount} {czPlural(errorCount, 'chyba', 'chyby', 'chyb')}{' '}
+                </span>
+              )}
+              {warningCount > 0 && (
+                <span className="status-warning">⚠️ {warningCount} varování</span>
+              )}
+              {errorCount === 0 && warningCount === 0 && <span className="ok">✓ Bez problémů</span>}
+            </button>
+            {issuesOpen && (
+              <div className="issues-popover" role="dialog" aria-label="Upozornění">
+                <button
+                  className="link issues-popover-close"
+                  aria-label="Zavřít"
+                  onClick={() => setIssuesOpen(false)}
+                >
+                  ✕
+                </button>
+                <IssuesList
+                  issues={analysis.issues}
+                  nameOf={nameOfIssue}
+                  onSelect={(issue) => {
+                    selectIssue(issue);
+                    setIssuesOpen(false);
+                  }}
+                />
+              </div>
             )}
-            {warningCount > 0 && <span className="status-warning">⚠️ {warningCount} varování</span>}
-            {errorCount === 0 && warningCount === 0 && <span className="ok">✓ Bez problémů</span>}
           </span>
         )}
         {calibration && (

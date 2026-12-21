@@ -13,7 +13,8 @@ import type { ObstacleGrid } from '../../domain/routing';
 import type { Id, PlanNode, Point } from '../../domain/model';
 import type { Calibration, FloorPlan } from '../../state/planState';
 import { formatNumber } from '../format';
-import { fitView, zoomAt, type View } from '../viewport';
+import { ZoomSlider } from './ZoomSlider';
+import { fitView, wheelAction, zoomAt, type View } from '../viewport';
 import { useElementSize } from './useElementSize';
 import { isPlaceTool, type Tool, type WallMode } from '../tools';
 import { BranchShape, type BranchView } from './BranchShape';
@@ -78,7 +79,6 @@ interface Props {
   onZoomChange: (zoom: number) => void;
 }
 
-const WHEEL_ZOOM_STEP = 1.1;
 const CALIBRATION_COLOR = '#d9480f';
 const CROP_COLOR = '#1864ab';
 /** A click this close (screen px) to the last wall point finishes the wall. */
@@ -260,11 +260,57 @@ export function PlanCanvas({
 
   const handleWheel = (e: KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
+    const evt = e.evt as WheelEvent & { wheelDeltaY?: number };
+    const action = wheelAction({
+      deltaX: evt.deltaX,
+      deltaY: evt.deltaY,
+      deltaMode: evt.deltaMode,
+      ctrlKey: evt.ctrlKey,
+      metaKey: evt.metaKey,
+      wheelDeltaY: evt.wheelDeltaY,
+    });
+    if (action.kind === 'pan') {
+      setView((v) => ({ ...v, x: v.x + action.dx, y: v.y + action.dy }));
+      return;
+    }
     const screen = stageRef.current?.getPointerPosition();
     if (!screen) return;
-    const factor = e.evt.deltaY < 0 ? WHEEL_ZOOM_STEP : 1 / WHEEL_ZOOM_STEP;
-    setView(zoomAt(view, screen, factor));
+    setView((v) => zoomAt(v, screen, action.factor));
   };
+
+  /** Zoom around the centre of the canvas (slider and its buttons). */
+  const zoomToScale = (scale: number) =>
+    setView((v) => zoomAt(v, { x: size.width / 2, y: size.height / 2 }, scale / v.scale));
+
+  // Safari reports a trackpad pinch as gesture events instead of ctrl + wheel.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    let last = 1;
+    const onStart = (e: Event) => {
+      e.preventDefault();
+      last = 1;
+    };
+    const onChange = (e: Event) => {
+      e.preventDefault();
+      const scale = (e as Event & { scale?: number }).scale ?? 1;
+      const factor = scale / last;
+      last = scale;
+      const rect = el.getBoundingClientRect();
+      const ge = e as Event & { clientX?: number; clientY?: number };
+      const at = {
+        x: (ge.clientX ?? rect.left + rect.width / 2) - rect.left,
+        y: (ge.clientY ?? rect.top + rect.height / 2) - rect.top,
+      };
+      setView((v) => zoomAt(v, at, factor));
+    };
+    el.addEventListener('gesturestart', onStart);
+    el.addEventListener('gesturechange', onChange);
+    return () => {
+      el.removeEventListener('gesturestart', onStart);
+      el.removeEventListener('gesturechange', onChange);
+    };
+  }, []);
 
   const handleClick = (e: KonvaEventObject<MouseEvent>) => {
     if (e.evt.button !== 0 || !floorPlan) return;
@@ -492,6 +538,7 @@ export function PlanCanvas({
           </Layer>
         </Stage>
       )}
+      {floorPlan && hasSize && <ZoomSlider zoom={view.scale} onZoom={zoomToScale} />}
     </div>
   );
 }
